@@ -1,0 +1,203 @@
+package com.openconnect.backend.message;
+
+import com.openconnect.backend.attachment.AttachmentDtos.AttachmentResponse;
+import com.openconnect.backend.attachment.AttachmentService;
+import com.openconnect.backend.channel.ChannelMember;
+import com.openconnect.backend.channel.ChannelRepository;
+import com.openconnect.backend.channel.ChannelRole;
+import com.openconnect.backend.channel.ChannelService;
+import com.openconnect.backend.config.ApiException;
+import com.openconnect.backend.message.MessageDtos.MessagePageResponse;
+import com.openconnect.backend.message.MessageDtos.MessageResponse;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class MessageService {
+
+    private static final int MAX_BODY_LENGTH = 8_000;
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private final MessageRepository messageRepository;
+    private final ChannelService channelService;
+    private final ChannelRepository channelRepository;
+    private final AttachmentService attachmentService;
+
+    public MessageService(
+            MessageRepository messageRepository,
+            ChannelService channelService,
+            ChannelRepository channelRepository,
+            AttachmentService attachmentService
+    ) {
+        this.messageRepository = messageRepository;
+        this.channelService = channelService;
+        this.channelRepository = channelRepository;
+        this.attachmentService = attachmentService;
+    }
+
+    @Transactional
+    public MessageResponse sendMessage(
+            UUID senderId,
+            UUID channelId,
+            UUID clientMsgId,
+            UUID threadRootId,
+            String body,
+            List<UUID> attachmentIds
+    ) {
+        channelService.requireMember(channelId, senderId);
+
+        if (clientMsgId == null) {
+            throw ApiException.badRequest("MISSING_CLIENT_MSG_ID", "clientMsgId is required");
+        }
+        String trimmedBody = body != null ? body.trim() : "";
+        boolean hasAttachments = attachmentIds != null && !attachmentIds.isEmpty();
+        if (trimmedBody.isEmpty() && !hasAttachments) {
+            throw ApiException.badRequest("EMPTY_MESSAGE", "Message must have text body or at least one attachment");
+        }
+        if (trimmedBody.length() > MAX_BODY_LENGTH) {
+            throw ApiException.badRequest("MESSAGE_TOO_LONG", "Message body exceeds " + MAX_BODY_LENGTH + " characters");
+        }
+
+        Optional<Message> existing = messageRepository.findBySenderIdAndClientMsgId(senderId, clientMsgId);
+        if (existing.isPresent()) {
+            return hydrateSingle(existing.get());
+        }
+
+        if (threadRootId != null) {
+            Message root = messageRepository.findById(threadRootId)
+                    .orElseThrow(() -> ApiException.notFound("THREAD_ROOT_NOT_FOUND", "Thread root message not found"));
+            if (!root.getChannelId().equals(channelId)) {
+                throw ApiException.badRequest("INVALID_THREAD_ROOT", "Thread root does not belong to this channel");
+            }
+        }
+
+        Message message = new Message();
+        message.setChannelId(channelId);
+        message.setSenderId(senderId);
+        message.setClientMsgId(clientMsgId);
+        message.setThreadRootId(threadRootId);
+        message.setBody(trimmedBody.isEmpty() ? null : trimmedBody);
+
+        try {
+            Message saved = messageRepository.saveAndFlush(message);
+            List<AttachmentResponse> linked = hasAttachments
+                    ? attachmentService.attachToMessage(senderId, saved.getId(), attachmentIds)
+                    : List.of();
+
+            channelRepository.findById(channelId).ifPresent(c -> {
+                c.setUpdatedAt(saved.getCreatedAt());
+                channelRepository.save(c);
+            });
+            return MessageResponse.from(saved, linked);
+        } catch (DataIntegrityViolationException ex) {
+            return messageRepository.findBySenderIdAndClientMsgId(senderId, clientMsgId)
+                    .map(this::hydrateSingle)
+                    .orElseThrow(() -> ex);
+        }
+    }
+
+    @Transactional
+    public MessageResponse editMessage(UUID userId, UUID messageId, String newBody) {
+        Message message = messageRepository.findById(messageId)
+                .orElseThrow(() -> ApiException.notFound("MESSAGE_NOT_FOUND", "Message not found"));
+
+        if (message.isDeleted()) {
+            throw ApiException.badRequest("MESSAGE_DELETED", "Cannot edit a deleted message");
+        }
+        if (!message.getSenderId().equals(userId)) {
+            throw ApiException.forbidden("NOT_SENDER", "You can only edit your own messages");
+        }
+
+        String trimmed = newBody != null ? newBody.trim() : "";
+        if (trimmed.isEmpty() || trimmed.length() > MAX_BODY_LENGTH) {
+            throw ApiException.badRequest("INVALID_BODY", "Message body must be between 1 and " + MAX_BODY_LENGTH + " characters");
+        }
+
+        message.setBody(trimmed);
+        message.setEditedAt(Instant.now());
+        return hydrateSingle(messageRepository.save(message));
+    }
+
+    @Transactional
+    public MessageResponse deleteMessage(UUID userId, UUID messageId) {
+        Message message = messageRepository.findById(messageId)
+                .orElseThrow(() -> ApiException.notFound("MESSAGE_NOT_FOUND", "Message not found"));
+
+        if (message.isDeleted()) {
+            return MessageResponse.from(message);
+        }
+
+        ChannelMember membership = channelService.requireMember(message.getChannelId(), userId);
+        boolean isSender = message.getSenderId().equals(userId);
+        boolean isPrivileged = membership.getRole() == ChannelRole.OWNER || membership.getRole() == ChannelRole.ADMIN;
+        if (!isSender && !isPrivileged) {
+            throw ApiException.forbidden("CANNOT_DELETE", "You do not have permission to delete this message");
+        }
+
+        message.setDeletedAt(Instant.now());
+        message.setBody(null);
+        return MessageResponse.from(messageRepository.save(message));
+    }
+
+    @Transactional(readOnly = true)
+    public MessagePageResponse getMessages(UUID userId, UUID channelId, UUID before, UUID after, int requestedLimit) {
+        channelService.requireMember(channelId, userId);
+
+        if (before != null && after != null) {
+            throw ApiException.badRequest("CONFLICTING_CURSORS", "Specify either 'before' or 'after', not both");
+        }
+
+        int limit = Math.max(1, Math.min(requestedLimit, MAX_PAGE_SIZE));
+        PageRequest page = PageRequest.of(0, limit + 1);
+
+        List<Message> rows;
+        if (after != null) {
+            rows = messageRepository.findAfter(channelId, after, page);
+        } else if (before != null) {
+            rows = messageRepository.findBefore(channelId, before, page);
+        } else {
+            rows = messageRepository.findLatest(channelId, page);
+        }
+
+        boolean hasMore = rows.size() > limit;
+        List<Message> slice = hasMore ? rows.subList(0, limit) : rows;
+        UUID nextCursor = slice.isEmpty() ? null : slice.getLast().getId();
+
+        return new MessagePageResponse(hydrateBatch(slice), hasMore, nextCursor);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MessageResponse> search(UUID userId, String query, UUID channelId, int requestedLimit) {
+        if (query == null || query.isBlank()) {
+            return List.of();
+        }
+        if (channelId != null) {
+            channelService.requireMember(channelId, userId);
+        }
+        int limit = Math.max(1, Math.min(requestedLimit, 50));
+        return hydrateBatch(messageRepository.searchFullText(userId, channelId, query.trim(), limit));
+    }
+
+    private MessageResponse hydrateSingle(Message message) {
+        Map<UUID, List<AttachmentResponse>> map = attachmentService.findByMessageIds(List.of(message.getId()));
+        return MessageResponse.from(message, map.getOrDefault(message.getId(), List.of()));
+    }
+
+    private List<MessageResponse> hydrateBatch(List<Message> messages) {
+        if (messages.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> ids = messages.stream().map(Message::getId).toList();
+        Map<UUID, List<AttachmentResponse>> attachmentsByMsg = attachmentService.findByMessageIds(ids);
+        return messages.stream()
+                .map(m -> MessageResponse.from(m, attachmentsByMsg.getOrDefault(m.getId(), List.of())))
+                .toList();
+    }
+}

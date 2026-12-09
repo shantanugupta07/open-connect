@@ -1,0 +1,107 @@
+export type ChannelType = 'DM' | 'GROUP' | 'PUBLIC' | 'PRIVATE';
+export type ChannelRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+export type AttachmentStatus = 'PENDING' | 'READY' | 'ATTACHED';
+
+export interface User {
+  id: string;
+  username: string;
+  email: string;
+  displayName: string;
+  avatarKey: string | null;
+  createdAt: string;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  expiresInSeconds: number;
+  refreshToken: string;
+  user: User;
+}
+
+export interface WsTicketResponse {
+  ticket: string;
+  expiresInSeconds: number;
+}
+
+export interface ChannelSummary {
+  id: string;
+  type: ChannelType;
+  name: string | null;
+  description: string | null;
+  createdBy: string;
+  unreadCount: number;
+  dmPeer: UserSummary | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChannelMember {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarKey: string | null;
+  role: ChannelRole;
+  online: boolean;
+  joinedAt: string;
+}
+
+export interface UserSummary {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarKey: string | null;
+  online: boolean;
+}
+
+export interface Attachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  status: AttachmentStatus;
+  createdAt: string;
+}
+
+export interface Message {
+  id: string;
+  channelId: string;
+  senderId: string;
+  clientMsgId: string;
+  threadRootId: string | null;
+  body: string | null;
+  attachments: Attachment[];
+  editedAt: string | null;
+  createdAt: string;
+  /** Client-only optimistic state */
+  pending?: boolean;
+}
+
+export interface MessagePage {
+  items: Message[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export interface PresignUploadResponse {
+  attachmentId: string;
+  uploadUrl: string;
+  expiresInSeconds: number;
+}
+
+export interface DownloadUrlResponse {
+  attachmentId: string;
+  filename: string;
+  downloadUrl: string;
+  expiresInSeconds: number;
+}
+
+export type WsIncomingEvent =
+  | { type: 'msg.ack'; clientMsgId: string; messageId: string; channelId: string; createdAt: string }
+  | { type: 'msg.new'; message: Message }
+  | { type: 'msg.updated'; messageId: string; channelId: string; body: string; editedAt: string }
+  | { type: 'msg.deleted'; messageId: string; channelId: string }
+  | { type: 'typing'; channelId: string; userId: string; expiresAt: string }
+  | { type: 'presence.update'; userId: string; status: 'ONLINE' | 'OFFLINE'; lastSeenAt: string | null }
+  | { type: 'error'; code: string; message: string; refClientMsgId: string | null }
+  | { type: 'pong'; serverTime: string };
