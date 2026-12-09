@@ -1,19 +1,107 @@
-import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { Loader2, Paperclip, SendHorizontal, X } from 'lucide-react';
+import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { AtSign, FileText, Loader2, Paperclip, SendHorizontal, Smile, UploadCloud, Users, X } from 'lucide-react';
 import { api, ApiError, MAX_FILE_SIZE_BYTES, sha256Hex } from '../api/client';
-import type { Attachment } from '../api/types';
+import type { Attachment, ChannelMember } from '../api/types';
 import { useChatStore } from '../store/useChatStore';
+import { getAvatarGradient, getInitials } from '../utils/avatar';
+import { EmojiPicker } from './EmojiPicker';
+
+const EMPTY_MEMBERS: ChannelMember[] = [];
+
+function formatShortBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+interface MentionOption {
+  id: string;
+  handle: string;
+  label: string;
+  isGlobal?: boolean;
+}
 
 export function Composer({ channelId, channelName }: { channelId: string; channelName: string }) {
   const sendMessage = useChatStore((s) => s.sendMessage);
   const sendTyping = useChatStore((s) => s.sendTyping);
+  const membersByChannel = useChatStore((s) => s.membersByChannel);
+  const members = membersByChannel[channelId] ?? EMPTY_MEMBERS;
+  const currentUser = useChatStore((s) => s.user);
 
   const [body, setBody] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+
+  // @Mention autocomplete state
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionStart, setMentionStart] = useState<number>(0);
+  const [mentionIdx, setMentionIdx] = useState(0);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const mentionOptions = useMemo<MentionOption[]>(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    const list: MentionOption[] = members
+      .filter((m) => m.userId !== currentUser?.id)
+      .filter((m) => m.username.toLowerCase().includes(q) || m.displayName.toLowerCase().includes(q))
+      .map((m) => ({ id: m.userId, handle: m.username, label: m.displayName }));
+
+    if ('everyone'.includes(q)) {
+      list.push({ id: '__everyone__', handle: 'everyone', label: 'Notify everyone in this channel', isGlobal: true });
+    }
+    return list.slice(0, 6);
+  }, [mentionQuery, members, currentUser?.id]);
+
+  function detectMention(value: string, caret: number) {
+    const before = value.slice(0, caret);
+    const match = before.match(/(?:^|\s)@([a-zA-Z0-9._-]*)$/);
+    if (match) {
+      const start = caret - match[1].length - 1;
+      setMentionQuery(match[1]);
+      setMentionStart(start);
+      setMentionIdx(0);
+    } else {
+      setMentionQuery(null);
+    }
+  }
+
+  function insertMention(option: MentionOption) {
+    const el = textareaRef.current;
+    const caret = el?.selectionStart ?? body.length;
+    const prefix = body.slice(0, mentionStart);
+    const suffix = body.slice(caret);
+    const inserted = `@${option.handle} `;
+    const next = prefix + inserted + suffix;
+    setBody(next);
+    setMentionQuery(null);
+    window.requestAnimationFrame(() => {
+      if (el) {
+        const pos = prefix.length + inserted.length;
+        el.focus();
+        el.setSelectionRange(pos, pos);
+      }
+    });
+  }
+
+  function insertEmoji(emoji: string) {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? body.length;
+    const end = el?.selectionEnd ?? body.length;
+    const next = body.slice(0, start) + emoji + body.slice(end);
+    setBody(next);
+    window.requestAnimationFrame(() => {
+      if (el) {
+        const pos = start + emoji.length;
+        el.focus();
+        el.setSelectionRange(pos, pos);
+      }
+    });
+  }
 
   async function processFiles(files: FileList | File[]) {
     setError(null);
@@ -63,13 +151,50 @@ export function Composer({ channelId, channelName }: { channelId: string; channe
     sendMessage(channelId, body, attachments);
     setBody('');
     setAttachments([]);
+    setMentionQuery(null);
     setError(null);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (mentionOptions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionIdx((i) => (i + 1) % mentionOptions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionIdx((i) => (i - 1 + mentionOptions.length) % mentionOptions.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        insertMention(mentionOptions[mentionIdx] ?? mentionOptions[0]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMentionQuery(null);
+        return;
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
+    }
+  }
+
+  function handleInputChange(value: string, caret: number) {
+    setBody(value);
+    sendTyping(channelId);
+    detectMention(value, caret);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 144) + 'px';
     }
   }
 
@@ -89,79 +214,188 @@ export function Composer({ channelId, channelName }: { channelId: string; channe
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
-      className={`border-t border-zinc-200 px-4 py-3 transition dark:border-zinc-800/80 ${
-        dragging ? 'bg-indigo-500/10 ring-2 ring-inset ring-indigo-500/50' : 'bg-white dark:bg-zinc-950'
-      }`}
+      className="relative px-5 pt-1 pb-4"
     >
+      {/* @Mention Autocomplete Popover */}
+      {mentionOptions.length > 0 && (
+        <div className="absolute right-5 bottom-full left-5 z-30 mb-1 max-w-sm overflow-hidden rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-2xl dark:border-white/[0.1] dark:bg-[#1E2029]">
+          <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+            Mention someone
+          </div>
+          {mentionOptions.map((opt, idx) => (
+            <button
+              key={opt.id}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                insertMention(opt);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs transition ${
+                idx === mentionIdx
+                  ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-200'
+                  : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-white/[0.06]'
+              }`}
+            >
+              {opt.isGlobal ? (
+                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  <Users className="h-3.5 w-3.5" />
+                </div>
+              ) : (
+                <div
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-[10px] font-semibold text-white ${getAvatarGradient(
+                    opt.id
+                  )}`}
+                >
+                  {getInitials(opt.label)}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{opt.isGlobal ? '@everyone' : opt.label}</div>
+                <div className="truncate text-[10.5px] text-zinc-500">
+                  {opt.isGlobal ? opt.label : `@${opt.handle}`}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Emoji Picker Popover */}
+      {showEmojiPicker && (
+        <div className="absolute bottom-full left-5 z-40 mb-2">
+          <EmojiPicker onSelect={insertEmoji} onClose={() => setShowEmojiPicker(false)} />
+        </div>
+      )}
+
+      {dragging && (
+        <div className="pointer-events-none absolute inset-x-5 inset-y-1 z-20 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-indigo-500 bg-indigo-500/10 text-xs font-medium text-indigo-600 backdrop-blur-xs dark:text-indigo-300">
+          <UploadCloud className="h-5 w-5" />
+          <span>Drop documents to attach (up to 5 MB)</span>
+        </div>
+      )}
+
       {error && (
-        <div className="mb-2 flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-600 dark:text-red-300">
+        <div className="mb-2 flex items-center justify-between rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300">
           <span>{error}</span>
-          <button type="button" onClick={() => setError(null)} className="text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-200">
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-200"
+          >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {attachments.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-2">
-          {attachments.map((att) => (
-            <div
-              key={att.id}
-              className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-100 px-2.5 py-1 text-xs text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
-            >
-              <span className="max-w-[180px] truncate">{att.filename}</span>
-              <button
-                type="button"
-                onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
-                className="text-zinc-400 hover:text-zinc-800 dark:text-zinc-500 dark:hover:text-zinc-200"
+      <div className="rounded-2xl border border-zinc-200 bg-zinc-50/90 shadow-xs transition focus-within:border-indigo-500/60 focus-within:bg-white focus-within:ring-4 focus-within:ring-indigo-500/10 dark:border-white/[0.08] dark:bg-[#1C1E26] dark:focus-within:border-indigo-500/50 dark:focus-within:bg-[#1E2029]">
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-2 border-b border-zinc-200/70 px-3.5 py-2.5 dark:border-white/[0.06]">
+            {attachments.map((att) => (
+              <div
+                key={att.id}
+                className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 shadow-2xs dark:border-white/[0.08] dark:bg-[#16171C] dark:text-zinc-200"
               >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
+                <FileText className="h-3.5 w-3.5 text-indigo-500" />
+                <span className="max-w-[160px] truncate font-medium">{att.filename}</span>
+                <span className="text-[10px] text-zinc-400">{formatShortBytes(att.sizeBytes)}</span>
+                <button
+                  type="button"
+                  onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                  className="rounded p-0.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/[0.08] dark:hover:text-zinc-200"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-end gap-1.5 px-3 py-2.5">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) void processFiles(e.target.files);
+            }}
+          />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach document (max 5 MB)"
+            className="mb-0.5 rounded-xl p-2 text-zinc-500 transition hover:bg-zinc-200/70 hover:text-zinc-900 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
+          >
+            {uploading ? <Loader2 className="h-4 w-4 animate-spin text-indigo-500" /> : <Paperclip className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowEmojiPicker((v) => !v)}
+            title="Insert emoji"
+            className={`mb-0.5 rounded-xl p-2 transition ${
+              showEmojiPicker
+                ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                : 'text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100'
+            }`}
+          >
+            <Smile className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const el = textareaRef.current;
+              const start = el?.selectionStart ?? body.length;
+              const prefix = body.slice(0, start);
+              const needsSpace = prefix.length > 0 && !prefix.endsWith(' ');
+              const insert = (needsSpace ? ' ' : '') + '@';
+              const next = prefix + insert + body.slice(start);
+              const pos = prefix.length + insert.length;
+              setBody(next);
+              detectMention(next, pos);
+              window.requestAnimationFrame(() => {
+                if (el) {
+                  el.focus();
+                  el.setSelectionRange(pos, pos);
+                }
+              });
+            }}
+            title="Mention someone (@)"
+            className="mb-0.5 rounded-xl p-2 text-zinc-500 transition hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
+          >
+            <AtSign className="h-4 w-4" />
+          </button>
+
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={body}
+            onChange={(e) => handleInputChange(e.target.value, e.target.selectionStart)}
+            onKeyDown={handleKeyDown}
+            placeholder={`Message ${channelName}... type @ to mention`}
+            className="max-h-36 flex-1 resize-none bg-transparent py-1.5 text-[14px] leading-relaxed text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+          />
+
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={uploading || (!body.trim() && attachments.length === 0)}
+            title="Send message (Enter)"
+            className="mb-0.5 flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-500/25 transition hover:bg-indigo-500 disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none dark:disabled:bg-white/[0.06] dark:disabled:text-zinc-600"
+          >
+            <SendHorizontal className="h-4 w-4" />
+          </button>
         </div>
-      )}
+      </div>
 
-      <div className="flex items-end gap-2 rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 focus-within:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/80 dark:focus-within:border-zinc-700">
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files?.length) void processFiles(e.target.files);
-          }}
-        />
-        <button
-          type="button"
-          disabled={uploading}
-          onClick={() => fileInputRef.current?.click()}
-          title="Attach document (max 5 MB)"
-          className="mb-0.5 rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-        >
-          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
-        </button>
-
-        <textarea
-          rows={1}
-          value={body}
-          onChange={(e) => {
-            setBody(e.target.value);
-            sendTyping(channelId);
-          }}
-          onKeyDown={handleKeyDown}
-          placeholder={`Message ${channelName} — drop docs up to 5 MB`}
-          className="max-h-36 flex-1 resize-none bg-transparent py-1 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-        />
-
-        <button
-          type="button"
-          onClick={handleSend}
-          disabled={uploading || (!body.trim() && attachments.length === 0)}
-          className="mb-0.5 rounded-lg bg-indigo-600 p-1.5 text-white transition hover:bg-indigo-500 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
-        >
-          <SendHorizontal className="h-4 w-4" />
-        </button>
+      <div className="mt-1.5 flex items-center justify-between px-1 text-[10.5px] text-zinc-400 dark:text-zinc-500">
+        <span>Type @ to mention · Drop docs up to 5 MB</span>
+        <span>
+          <kbd className="font-medium text-zinc-500 dark:text-zinc-400">Enter</kbd> to send ·{' '}
+          <kbd className="font-medium text-zinc-500 dark:text-zinc-400">Shift + Enter</kbd> new line
+        </span>
       </div>
     </div>
   );

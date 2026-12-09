@@ -1,6 +1,7 @@
 package com.openconnect.backend.auth;
 
 import com.openconnect.backend.auth.AuthDtos.AuthResponse;
+import com.openconnect.backend.auth.AuthDtos.ChangePasswordRequest;
 import com.openconnect.backend.auth.AuthDtos.LoginRequest;
 import com.openconnect.backend.auth.AuthDtos.RefreshRequest;
 import com.openconnect.backend.auth.AuthDtos.RegisterRequest;
@@ -112,6 +113,26 @@ public class AuthService {
                 refreshTokenRepository.save(token);
             }
         });
+    }
+
+    @Transactional
+    public AuthResponse changePassword(UUID userId, ChangePasswordRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "User not found"));
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw ApiException.badRequest("INVALID_CURRENT_PASSWORD", "Current password is incorrect");
+        }
+        if (request.newPassword().equals(request.currentPassword())) {
+            throw ApiException.badRequest("SAME_PASSWORD", "New password must be different from your current password");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
+
+        // Revoke all existing sessions on other devices, then issue fresh tokens for this device
+        refreshTokenRepository.revokeAllForUser(userId, Instant.now());
+        return issueTokens(user, request.deviceInfo());
     }
 
     @Transactional(readOnly = true)

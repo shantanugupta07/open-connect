@@ -1,7 +1,9 @@
 package com.openconnect.backend.realtime;
 
 import com.openconnect.backend.message.MessageDtos.MessageResponse;
+import com.openconnect.backend.message.MessageDtos.ReactionSummary;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public final class WsProtocol {
@@ -91,6 +93,23 @@ public final class WsProtocol {
     public record PongEvent(String type, Instant serverTime) {
         public static PongEvent now() {
             return new PongEvent("pong", Instant.now());
+        }
+    }
+
+    public record ChannelSyncEvent(String type, UUID channelId, String action) {
+        public static ChannelSyncEvent of(UUID channelId, String action) {
+            return new ChannelSyncEvent("channel.sync", channelId, action);
+        }
+    }
+
+    public record ReactionUpdatedEvent(
+            String type,
+            UUID messageId,
+            UUID channelId,
+            List<ReactionSummary> reactions
+    ) {
+        public static ReactionUpdatedEvent of(UUID messageId, UUID channelId, List<ReactionSummary> reactions) {
+            return new ReactionUpdatedEvent("reaction.updated", messageId, channelId, reactions);
         }
     }
 }

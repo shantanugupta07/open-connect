@@ -1,6 +1,7 @@
 package com.openconnect.backend.auth;
 
 import com.openconnect.backend.auth.AuthDtos.AuthResponse;
+import com.openconnect.backend.auth.AuthDtos.ChangePasswordRequest;
 import com.openconnect.backend.auth.AuthDtos.LoginRequest;
 import com.openconnect.backend.auth.AuthDtos.LogoutRequest;
 import com.openconnect.backend.auth.AuthDtos.RefreshRequest;
@@ -55,6 +56,14 @@ public class AuthController {
     public WsTicketResponse issueWsTicket(@AuthenticationPrincipal AuthenticatedUser user) {
         String ticket = wsTicketService.issueTicket(user.id());
         return new WsTicketResponse(ticket, wsTicketService.getTicketTtlSeconds());
+    }
+
+    @PostMapping("/password")
+    public AuthResponse changePassword(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody ChangePasswordRequest request
+    ) {
+        return authService.changePassword(user.id(), request);
     }
 
     @GetMapping("/me")

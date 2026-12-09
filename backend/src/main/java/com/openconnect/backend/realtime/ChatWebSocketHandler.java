@@ -3,6 +3,7 @@ package com.openconnect.backend.realtime;
 import com.openconnect.backend.channel.ChannelService;
 import com.openconnect.backend.config.ApiException;
 import com.openconnect.backend.message.MessageDtos.MessageResponse;
+import com.openconnect.backend.message.MessageDtos.ReactionUpdateResult;
 import com.openconnect.backend.message.MessageService;
 import com.openconnect.backend.realtime.WsProtocol.ErrorEvent;
 import com.openconnect.backend.realtime.WsProtocol.MsgAckEvent;
@@ -11,6 +12,7 @@ import com.openconnect.backend.realtime.WsProtocol.MsgNewEvent;
 import com.openconnect.backend.realtime.WsProtocol.MsgUpdatedEvent;
 import com.openconnect.backend.realtime.WsProtocol.PongEvent;
 import com.openconnect.backend.realtime.WsProtocol.PresenceUpdateEvent;
+import com.openconnect.backend.realtime.WsProtocol.ReactionUpdatedEvent;
 import com.openconnect.backend.realtime.WsProtocol.TypingEvent;
 import java.time.Instant;
 import java.util.List;
@@ -76,6 +78,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 case "msg.send" -> handleMsgSend(session, userId, root, clientMsgId);
                 case "msg.edit" -> handleMsgEdit(userId, root);
                 case "msg.delete" -> handleMsgDelete(userId, root);
+                case "reaction.toggle" -> handleReactionToggle(userId, root);
                 case "read.ack" -> handleReadAck(userId, root);
                 case "typing.start" -> handleTyping(userId, root);
                 default -> sessionRegistry.sendToSession(
@@ -130,6 +133,18 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         MessageResponse deleted = messageService.deleteMessage(userId, messageId);
         List<UUID> members = channelService.getMemberUserIds(deleted.channelId());
         sessionRegistry.sendToUsers(members, MsgDeletedEvent.of(deleted.id(), deleted.channelId()));
+    }
+
+    private void handleReactionToggle(UUID userId, JsonNode root) {
+        UUID messageId = requireUuid(root, "messageId");
+        String emoji = textOrNull(root, "emoji");
+
+        ReactionUpdateResult result = messageService.toggleReaction(userId, messageId, emoji);
+        List<UUID> members = channelService.getMemberUserIds(result.channelId());
+        sessionRegistry.sendToUsers(
+                members,
+                ReactionUpdatedEvent.of(result.messageId(), result.channelId(), result.reactions())
+        );
     }
 
     private void handleReadAck(UUID userId, JsonNode root) {

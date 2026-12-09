@@ -58,6 +58,18 @@ public final class AuthDtos {
             String refreshToken
     ) {}
 
+    public record ChangePasswordRequest(
+            @NotBlank
+            String currentPassword,
+
+            @NotBlank
+            @Size(min = 8, max = 128)
+            String newPassword,
+
+            @Size(max = 255)
+            String deviceInfo
+    ) {}
+
     public record UserResponse(
             UUID id,
             String username,

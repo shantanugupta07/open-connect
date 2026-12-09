@@ -7,7 +7,9 @@ import com.openconnect.backend.channel.ChannelDtos.CreateChannelRequest;
 import com.openconnect.backend.channel.ChannelDtos.MemberResponse;
 import com.openconnect.backend.channel.ChannelDtos.UserSummaryResponse;
 import com.openconnect.backend.config.ApiException;
+import com.openconnect.backend.realtime.EventBroadcaster;
 import com.openconnect.backend.realtime.PresenceStore;
+import com.openconnect.backend.realtime.WsProtocol.ChannelSyncEvent;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,17 +28,20 @@ public class ChannelService {
     private final ChannelMemberRepository memberRepository;
     private final UserRepository userRepository;
     private final PresenceStore presenceStore;
+    private final EventBroadcaster eventBroadcaster;
 
     public ChannelService(
             ChannelRepository channelRepository,
             ChannelMemberRepository memberRepository,
             UserRepository userRepository,
-            PresenceStore presenceStore
+            PresenceStore presenceStore,
+            EventBroadcaster eventBroadcaster
     ) {
         this.channelRepository = channelRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
         this.presenceStore = presenceStore;
+        this.eventBroadcaster = eventBroadcaster;
     }
 
     @Transactional(readOnly = true)
@@ -107,10 +112,15 @@ public class ChannelService {
         if (request.memberIds() != null && !request.memberIds().isEmpty()) {
             Set<UUID> toAdd = new HashSet<>(request.memberIds());
             toAdd.remove(creatorId);
+            Set<UUID> added = new HashSet<>();
             for (UUID uid : toAdd) {
                 if (userRepository.existsById(uid)) {
                     memberRepository.save(new ChannelMember(channel.getId(), uid, ChannelRole.MEMBER));
+                    added.add(uid);
                 }
+            }
+            if (!added.isEmpty()) {
+                eventBroadcaster.sendToUsers(added, ChannelSyncEvent.of(channel.getId(), "ADDED"));
             }
         }
 
@@ -156,6 +166,8 @@ public class ChannelService {
         }
         if (!memberRepository.existsByIdChannelIdAndIdUserId(channelId, userId)) {
             memberRepository.save(new ChannelMember(channelId, userId, ChannelRole.MEMBER));
+            List<UUID> allMembers = memberRepository.findUserIdsByChannelId(channelId);
+            eventBroadcaster.sendToUsers(allMembers, ChannelSyncEvent.of(channelId, "ADDED"));
         }
         return toSummary(channel, 0L, null);
     }
@@ -200,10 +212,16 @@ public class ChannelService {
             throw ApiException.forbidden("INSUFFICIENT_ROLE", "Only channel owners or admins can add members");
         }
 
+        Set<UUID> added = new HashSet<>();
         for (UUID uid : new HashSet<>(userIds)) {
             if (!memberRepository.existsByIdChannelIdAndIdUserId(channelId, uid) && userRepository.existsById(uid)) {
                 memberRepository.save(new ChannelMember(channelId, uid, ChannelRole.MEMBER));
+                added.add(uid);
             }
+        }
+        if (!added.isEmpty()) {
+            List<UUID> allMembers = memberRepository.findUserIdsByChannelId(channelId);
+            eventBroadcaster.sendToUsers(allMembers, ChannelSyncEvent.of(channelId, "ADDED"));
         }
     }
 
@@ -223,6 +241,10 @@ public class ChannelService {
         ChannelMember target = memberRepository.findByIdChannelIdAndIdUserId(channelId, targetUserId)
                 .orElseThrow(() -> ApiException.notFound("MEMBER_NOT_FOUND", "User is not a member of this channel"));
         memberRepository.delete(target);
+
+        Set<UUID> notify = new HashSet<>(memberRepository.findUserIdsByChannelId(channelId));
+        notify.add(targetUserId);
+        eventBroadcaster.sendToUsers(notify, ChannelSyncEvent.of(channelId, "REMOVED"));
     }
 
     @Transactional

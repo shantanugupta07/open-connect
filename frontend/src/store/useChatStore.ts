@@ -11,6 +11,7 @@ import type {
   WsIncomingEvent,
 } from '../api/types';
 import { ChatWsClient, type WsStatus } from '../api/wsClient';
+import { generateUuid } from '../utils/crypto';
 import {
   cacheChannels,
   cacheMessages,
@@ -70,18 +71,27 @@ interface ChatState {
 
   initSession: () => Promise<void>;
   setAuth: (auth: AuthResponse) => Promise<void>;
+  updateTokens: (auth: AuthResponse) => void;
   logout: () => Promise<void>;
 
   loadChannels: () => Promise<void>;
   selectChannel: (channelId: string) => Promise<void>;
   loadOlderMessages: (channelId: string) => Promise<void>;
-  createChannel: (type: ChannelType, name: string, description?: string) => Promise<ChannelSummary>;
+  createChannel: (
+    type: ChannelType,
+    name: string,
+    description?: string,
+    memberIds?: string[]
+  ) => Promise<ChannelSummary>;
   openDm: (targetUserId: string) => Promise<ChannelSummary>;
   joinChannel: (channelId: string) => Promise<void>;
+  addMembers: (channelId: string, userIds: string[]) => Promise<void>;
+  removeMember: (channelId: string, targetUserId: string) => Promise<void>;
 
   sendMessage: (channelId: string, body: string, attachments?: Attachment[]) => void;
   editMessage: (messageId: string, body: string) => void;
   deleteMessage: (messageId: string) => void;
+  toggleReaction: (messageId: string, emoji: string) => void;
   sendTyping: (channelId: string) => void;
 }
 
@@ -216,6 +226,45 @@ export const useChatStore = create<ChatState>((set, get) => {
         break;
       }
 
+      case 'reaction.updated': {
+        set((state) => {
+          const list = state.messagesByChannel[event.channelId] ?? [];
+          const updated = list.map((m) =>
+            m.id === event.messageId ? { ...m, reactions: event.reactions } : m
+          );
+          const target = updated.find((m) => m.id === event.messageId);
+          if (target) void cacheMessages([target]);
+          return {
+            messagesByChannel: { ...state.messagesByChannel, [event.channelId]: updated },
+          };
+        });
+        break;
+      }
+
+      case 'channel.sync': {
+        void (async () => {
+          await get().loadChannels();
+          const currentChannels = get().channels;
+          const activeId = get().activeChannelId;
+          if (activeId && !currentChannels.some((c) => c.id === activeId)) {
+            set({ activeChannelId: currentChannels[0]?.id ?? null });
+            if (currentChannels[0]) {
+              await get().selectChannel(currentChannels[0].id);
+            }
+          } else if (activeId === event.channelId) {
+            try {
+              const members = await api.listMembers(activeId);
+              set((state) => ({
+                membersByChannel: { ...state.membersByChannel, [activeId]: members },
+              }));
+            } catch {
+              // ignore if no longer member
+            }
+          }
+        })();
+        break;
+      }
+
       default:
         break;
     }
@@ -318,6 +367,15 @@ export const useChatStore = create<ChatState>((set, get) => {
       });
       await get().loadChannels();
       connectWs();
+    },
+
+    updateTokens: (auth) => {
+      saveSession({ accessToken: auth.accessToken, refreshToken: auth.refreshToken, user: auth.user });
+      set({
+        user: auth.user,
+        accessToken: auth.accessToken,
+        refreshToken: auth.refreshToken,
+      });
     },
 
     logout: async () => {
@@ -431,8 +489,8 @@ export const useChatStore = create<ChatState>((set, get) => {
       }));
     },
 
-    createChannel: async (type, name, description) => {
-      const created = await api.createChannel({ type, name, description });
+    createChannel: async (type, name, description, memberIds) => {
+      const created = await api.createChannel({ type, name, description, memberIds });
       await get().loadChannels();
       await get().selectChannel(created.id);
       return created;
@@ -451,11 +509,42 @@ export const useChatStore = create<ChatState>((set, get) => {
       await get().selectChannel(channelId);
     },
 
+    addMembers: async (channelId, userIds) => {
+      if (userIds.length === 0) return;
+      await api.addMembers(channelId, userIds);
+      const members = await api.listMembers(channelId);
+      set((state) => ({
+        membersByChannel: { ...state.membersByChannel, [channelId]: members },
+      }));
+    },
+
+    removeMember: async (channelId, targetUserId) => {
+      await api.removeMember(channelId, targetUserId);
+      const isSelf = get().user?.id === targetUserId;
+      if (isSelf) {
+        await get().loadChannels();
+        const remaining = get().channels.filter((c) => c.id !== channelId);
+        set({
+          channels: remaining,
+          activeChannelId: get().activeChannelId === channelId ? (remaining[0]?.id ?? null) : get().activeChannelId,
+        });
+        const nextId = get().activeChannelId;
+        if (nextId) {
+          await get().selectChannel(nextId);
+        }
+      } else {
+        const members = await api.listMembers(channelId);
+        set((state) => ({
+          membersByChannel: { ...state.membersByChannel, [channelId]: members },
+        }));
+      }
+    },
+
     sendMessage: (channelId, body, attachments = []) => {
       const user = get().user;
       if (!user || !wsClient) return;
 
-      const clientMsgId = crypto.randomUUID();
+      const clientMsgId = generateUuid();
       const optimistic: Message = {
         id: 'pending-' + clientMsgId,
         channelId,
@@ -491,6 +580,10 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     deleteMessage: (messageId) => {
       wsClient?.send({ type: 'msg.delete', messageId });
+    },
+
+    toggleReaction: (messageId, emoji) => {
+      wsClient?.send({ type: 'reaction.toggle', messageId, emoji });
     },
 
     sendTyping: (channelId) => {

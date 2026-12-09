@@ -63,6 +63,12 @@ export interface Attachment {
   createdAt: string;
 }
 
+export interface ReactionSummary {
+  emoji: string;
+  count: number;
+  userIds: string[];
+}
+
 export interface Message {
   id: string;
   channelId: string;
@@ -71,6 +77,7 @@ export interface Message {
   threadRootId: string | null;
   body: string | null;
   attachments: Attachment[];
+  reactions?: ReactionSummary[];
   editedAt: string | null;
   createdAt: string;
   /** Client-only optimistic state */
@@ -104,4 +111,6 @@ export type WsIncomingEvent =
   | { type: 'typing'; channelId: string; userId: string; expiresAt: string }
   | { type: 'presence.update'; userId: string; status: 'ONLINE' | 'OFFLINE'; lastSeenAt: string | null }
   | { type: 'error'; code: string; message: string; refClientMsgId: string | null }
-  | { type: 'pong'; serverTime: string };
+  | { type: 'pong'; serverTime: string }
+  | { type: 'channel.sync'; channelId: string; action: 'ADDED' | 'REMOVED' }
+  | { type: 'reaction.updated'; messageId: string; channelId: string; reactions: ReactionSummary[] };

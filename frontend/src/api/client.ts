@@ -135,13 +135,7 @@ async function request<T>(
   return (await res.json()) as T;
 }
 
-export async function sha256Hex(file: File): Promise<string> {
-  const buf = await file.arrayBuffer();
-  const digest = await crypto.subtle.digest('SHA-256', buf);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
+export { sha256Hex } from '../utils/crypto';
 
 export const api = {
   // Auth
@@ -169,6 +163,12 @@ export const api = {
     request<void>('/api/v1/auth/logout', {
       method: 'POST',
       body: JSON.stringify({ refreshToken }),
+    }),
+
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    request<AuthResponse>('/api/v1/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, deviceInfo: navigator.userAgent.slice(0, 120) }),
     }),
 
   me: () => request<User>('/api/v1/auth/me'),
@@ -202,6 +202,11 @@ export const api = {
     request<void>(`/api/v1/channels/${channelId}/members`, {
       method: 'POST',
       body: JSON.stringify({ userIds }),
+    }),
+
+  removeMember: (channelId: string, targetUserId: string) =>
+    request<void>(`/api/v1/channels/${channelId}/members/${targetUserId}`, {
+      method: 'DELETE',
     }),
 
   searchUsers: (q: string) =>

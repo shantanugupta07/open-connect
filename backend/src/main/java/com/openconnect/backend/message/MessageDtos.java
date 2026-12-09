@@ -9,6 +9,18 @@ public final class MessageDtos {
 
     private MessageDtos() {}
 
+    public record ReactionSummary(
+            String emoji,
+            int count,
+            List<UUID> userIds
+    ) {}
+
+    public record ReactionUpdateResult(
+            UUID messageId,
+            UUID channelId,
+            List<ReactionSummary> reactions
+    ) {}
+
     public record MessageResponse(
             UUID id,
             UUID channelId,
@@ -17,14 +29,19 @@ public final class MessageDtos {
             UUID threadRootId,
             String body,
             List<AttachmentResponse> attachments,
+            List<ReactionSummary> reactions,
             Instant editedAt,
             Instant createdAt
     ) {
         public static MessageResponse from(Message m) {
-            return from(m, List.of());
+            return from(m, List.of(), List.of());
         }
 
-        public static MessageResponse from(Message m, List<AttachmentResponse> attachments) {
+        public static MessageResponse from(
+                Message m,
+                List<AttachmentResponse> attachments,
+                List<ReactionSummary> reactions
+        ) {
             return new MessageResponse(
                     m.getId(),
                     m.getChannelId(),
@@ -33,6 +50,7 @@ public final class MessageDtos {
                     m.getThreadRootId(),
                     m.getBody(),
                     attachments != null ? attachments : List.of(),
+                    reactions != null ? reactions : List.of(),
                     m.getEditedAt(),
                     m.getCreatedAt()
             );

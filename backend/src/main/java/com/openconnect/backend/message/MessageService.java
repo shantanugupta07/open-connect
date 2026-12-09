@@ -9,7 +9,11 @@ import com.openconnect.backend.channel.ChannelService;
 import com.openconnect.backend.config.ApiException;
 import com.openconnect.backend.message.MessageDtos.MessagePageResponse;
 import com.openconnect.backend.message.MessageDtos.MessageResponse;
+import com.openconnect.backend.message.MessageDtos.ReactionSummary;
+import com.openconnect.backend.message.MessageDtos.ReactionUpdateResult;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,17 +30,20 @@ public class MessageService {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final MessageRepository messageRepository;
+    private final MessageReactionRepository reactionRepository;
     private final ChannelService channelService;
     private final ChannelRepository channelRepository;
     private final AttachmentService attachmentService;
 
     public MessageService(
             MessageRepository messageRepository,
+            MessageReactionRepository reactionRepository,
             ChannelService channelService,
             ChannelRepository channelRepository,
             AttachmentService attachmentService
     ) {
         this.messageRepository = messageRepository;
+        this.reactionRepository = reactionRepository;
         this.channelService = channelService;
         this.channelRepository = channelRepository;
         this.attachmentService = attachmentService;
@@ -95,7 +102,7 @@ public class MessageService {
                 c.setUpdatedAt(saved.getCreatedAt());
                 channelRepository.save(c);
             });
-            return MessageResponse.from(saved, linked);
+            return MessageResponse.from(saved, linked, List.of());
         } catch (DataIntegrityViolationException ex) {
             return messageRepository.findBySenderIdAndClientMsgId(senderId, clientMsgId)
                     .map(this::hydrateSingle)
@@ -146,6 +153,31 @@ public class MessageService {
         return MessageResponse.from(messageRepository.save(message));
     }
 
+    @Transactional
+    public ReactionUpdateResult toggleReaction(UUID userId, UUID messageId, String rawEmoji) {
+        Message message = messageRepository.findById(messageId)
+                .orElseThrow(() -> ApiException.notFound("MESSAGE_NOT_FOUND", "Message not found"));
+        if (message.isDeleted()) {
+            throw ApiException.badRequest("MESSAGE_DELETED", "Cannot react to a deleted message");
+        }
+        channelService.requireMember(message.getChannelId(), userId);
+
+        String emoji = rawEmoji != null ? rawEmoji.trim() : "";
+        if (emoji.isEmpty() || emoji.length() > 16) {
+            throw ApiException.badRequest("INVALID_EMOJI", "Emoji must be between 1 and 16 characters");
+        }
+
+        MessageReactionId id = new MessageReactionId(messageId, userId, emoji);
+        if (reactionRepository.existsById(id)) {
+            reactionRepository.deleteById(id);
+        } else {
+            reactionRepository.save(new MessageReaction(messageId, userId, emoji));
+        }
+
+        List<MessageReaction> all = reactionRepository.findByIdMessageIdOrderByCreatedAtAsc(messageId);
+        return new ReactionUpdateResult(messageId, message.getChannelId(), groupReactions(all));
+    }
+
     @Transactional(readOnly = true)
     public MessagePageResponse getMessages(UUID userId, UUID channelId, UUID before, UUID after, int requestedLimit) {
         channelService.requireMember(channelId, userId);
@@ -186,8 +218,13 @@ public class MessageService {
     }
 
     private MessageResponse hydrateSingle(Message message) {
-        Map<UUID, List<AttachmentResponse>> map = attachmentService.findByMessageIds(List.of(message.getId()));
-        return MessageResponse.from(message, map.getOrDefault(message.getId(), List.of()));
+        Map<UUID, List<AttachmentResponse>> attMap = attachmentService.findByMessageIds(List.of(message.getId()));
+        List<MessageReaction> reactions = reactionRepository.findByIdMessageIdOrderByCreatedAtAsc(message.getId());
+        return MessageResponse.from(
+                message,
+                attMap.getOrDefault(message.getId(), List.of()),
+                groupReactions(reactions)
+        );
     }
 
     private List<MessageResponse> hydrateBatch(List<Message> messages) {
@@ -196,8 +233,31 @@ public class MessageService {
         }
         List<UUID> ids = messages.stream().map(Message::getId).toList();
         Map<UUID, List<AttachmentResponse>> attachmentsByMsg = attachmentService.findByMessageIds(ids);
+        Map<UUID, List<MessageReaction>> reactionsByMsg = new LinkedHashMap<>();
+        for (MessageReaction r : reactionRepository.findByIdMessageIdInOrderByCreatedAtAsc(ids)) {
+            reactionsByMsg.computeIfAbsent(r.getId().getMessageId(), k -> new ArrayList<>()).add(r);
+        }
         return messages.stream()
-                .map(m -> MessageResponse.from(m, attachmentsByMsg.getOrDefault(m.getId(), List.of())))
+                .map(m -> MessageResponse.from(
+                        m,
+                        attachmentsByMsg.getOrDefault(m.getId(), List.of()),
+                        groupReactions(reactionsByMsg.getOrDefault(m.getId(), List.of()))
+                ))
                 .toList();
+    }
+
+    private static List<ReactionSummary> groupReactions(List<MessageReaction> reactions) {
+        if (reactions.isEmpty()) {
+            return List.of();
+        }
+        Map<String, List<UUID>> byEmoji = new LinkedHashMap<>();
+        for (MessageReaction r : reactions) {
+            byEmoji.computeIfAbsent(r.getId().getEmoji(), k -> new ArrayList<>()).add(r.getId().getUserId());
+        }
+        List<ReactionSummary> summaries = new ArrayList<>(byEmoji.size());
+        for (var entry : byEmoji.entrySet()) {
+            summaries.add(new ReactionSummary(entry.getKey(), entry.getValue().size(), entry.getValue()));
+        }
+        return summaries;
     }
 }

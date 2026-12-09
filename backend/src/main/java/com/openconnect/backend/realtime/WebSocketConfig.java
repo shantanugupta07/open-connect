@@ -29,6 +29,6 @@ public class WebSocketConfig implements WebSocketConfigurer {
         String[] origins = appProperties.cors().allowedOrigins().toArray(String[]::new);
         registry.addHandler(chatWebSocketHandler, "/ws")
                 .addInterceptors(ticketHandshakeInterceptor)
-                .setAllowedOrigins(origins);
+                .setAllowedOriginPatterns(origins);
     }
 }
