@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AuthScreen } from './components/AuthScreen';
+import { CallOverlay } from './components/CallOverlay';
 import { ChatPane } from './components/ChatPane';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -70,6 +71,7 @@ export function App() {
         chatLayout={chatLayout}
         onChangeLayout={setChatLayout}
       />
+      <CallOverlay />
     </div>
   );
 }

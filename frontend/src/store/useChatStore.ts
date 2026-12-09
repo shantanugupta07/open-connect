@@ -12,6 +12,7 @@ import type {
 } from '../api/types';
 import { ChatWsClient, type WsStatus } from '../api/wsClient';
 import { generateUuid } from '../utils/crypto';
+import { registerCallWsSender, useCallStore } from './useCallStore';
 import {
   cacheChannels,
   cacheMessages,
@@ -265,6 +266,18 @@ export const useChatStore = create<ChatState>((set, get) => {
         break;
       }
 
+      case 'call.ringing':
+      case 'call.incoming':
+      case 'call.accepted':
+      case 'call.handled':
+      case 'call.offer':
+      case 'call.answer':
+      case 'call.ice':
+      case 'call.ended': {
+        useCallStore.getState().handleCallEvent(event);
+        break;
+      }
+
       default:
         break;
     }
@@ -301,6 +314,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       onStatusChange: (wsStatus) => set({ wsStatus }),
       onReconnected: handleReconnected,
     });
+    registerCallWsSender((payload) => wsClient?.send(payload) ?? false);
     void wsClient.connect();
   };
 
@@ -379,6 +393,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     logout: async () => {
+      useCallStore.getState().resetOnLogout();
       const rt = get().refreshToken;
       if (wsClient) {
         wsClient.disconnect();

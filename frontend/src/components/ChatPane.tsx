@@ -9,6 +9,7 @@ import {
   LogOut,
   MessageSquare,
   Pencil,
+  Phone,
   Plus,
   SmilePlus,
   Trash2,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { ReactionSummary, UserSummary } from '../api/types';
+import { useCallStore } from '../store/useCallStore';
 import { useChatStore } from '../store/useChatStore';
 import type { ChatLayout } from '../store/useThemeStore';
 import { formatDayLabel, formatTime, getAvatarGradient, getInitials, isSameDay } from '../utils/avatar';
@@ -49,6 +51,8 @@ export function ChatPane({
   const toggleReaction = useChatStore((s) => s.toggleReaction);
   const addMembers = useChatStore((s) => s.addMembers);
   const removeMember = useChatStore((s) => s.removeMember);
+  const callStatus = useCallStore((s) => s.status);
+  const startCall = useCallStore((s) => s.startCall);
 
   const [showMembers, setShowMembers] = useState(false);
   const [showAddMember, setShowAddMember] = useState(false);
@@ -207,6 +211,31 @@ export function ChatPane({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {channel.type === 'DM' && dmPeerId && (
+              <button
+                type="button"
+                disabled={!dmPeerOnline || callStatus !== 'idle'}
+                onClick={() =>
+                  void startCall(activeChannelId, {
+                    id: dmPeerId,
+                    username: channel.dmPeer?.username ?? otherDmMember?.username ?? 'user',
+                    displayName: title,
+                  })
+                }
+                title={
+                  callStatus !== 'idle'
+                    ? 'Already in a call'
+                    : dmPeerOnline
+                      ? `Voice call ${title}`
+                      : `${title} is offline`
+                }
+                className="flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-600 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:border-zinc-200/80 disabled:bg-transparent disabled:text-zinc-400 dark:text-emerald-400 dark:disabled:border-white/[0.06] dark:disabled:text-zinc-600"
+              >
+                <Phone className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Call</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => onChangeLayout(chatLayout === 'split' ? 'single' : 'split')}

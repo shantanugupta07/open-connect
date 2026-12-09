@@ -103,6 +103,12 @@ export interface DownloadUrlResponse {
   expiresInSeconds: number;
 }
 
+export interface CallPeerInfo {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
 export type WsIncomingEvent =
   | { type: 'msg.ack'; clientMsgId: string; messageId: string; channelId: string; createdAt: string }
   | { type: 'msg.new'; message: Message }
@@ -113,4 +119,12 @@ export type WsIncomingEvent =
   | { type: 'error'; code: string; message: string; refClientMsgId: string | null }
   | { type: 'pong'; serverTime: string }
   | { type: 'channel.sync'; channelId: string; action: 'ADDED' | 'REMOVED' }
-  | { type: 'reaction.updated'; messageId: string; channelId: string; reactions: ReactionSummary[] };
+  | { type: 'reaction.updated'; messageId: string; channelId: string; reactions: ReactionSummary[] }
+  | { type: 'call.ringing'; callId: string; channelId: string; callee: CallPeerInfo }
+  | { type: 'call.incoming'; callId: string; channelId: string; caller: CallPeerInfo }
+  | { type: 'call.accepted'; callId: string; channelId: string }
+  | { type: 'call.handled'; callId: string }
+  | { type: 'call.offer'; callId: string; sdp: RTCSessionDescriptionInit }
+  | { type: 'call.answer'; callId: string; sdp: RTCSessionDescriptionInit }
+  | { type: 'call.ice'; callId: string; candidate: RTCIceCandidateInit }
+  | { type: 'call.ended'; callId: string; channelId: string | null; reason: string };

@@ -1,6 +1,11 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+
+const keyPath = './certs/key.pem';
+const certPath = './certs/cert.pem';
+const hasCerts = existsSync(keyPath) && existsSync(certPath);
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -9,6 +14,12 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    https: hasCerts
+      ? {
+          key: readFileSync(keyPath),
+          cert: readFileSync(certPath),
+        }
+      : undefined,
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8120',

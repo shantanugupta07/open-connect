@@ -1,10 +1,25 @@
 package com.openconnect.backend.realtime;
 
+import com.openconnect.backend.auth.User;
+import com.openconnect.backend.auth.UserRepository;
+import com.openconnect.backend.channel.Channel;
+import com.openconnect.backend.channel.ChannelRepository;
 import com.openconnect.backend.channel.ChannelService;
+import com.openconnect.backend.channel.ChannelType;
 import com.openconnect.backend.config.ApiException;
 import com.openconnect.backend.message.MessageDtos.MessageResponse;
 import com.openconnect.backend.message.MessageDtos.ReactionUpdateResult;
 import com.openconnect.backend.message.MessageService;
+import com.openconnect.backend.realtime.InMemoryCallRegistry.ActiveCall;
+import com.openconnect.backend.realtime.WsProtocol.CallAcceptedEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallAnswerEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallEndedEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallHandledEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallIceEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallIncomingEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallOfferEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallPeerInfo;
+import com.openconnect.backend.realtime.WsProtocol.CallRingingEvent;
 import com.openconnect.backend.realtime.WsProtocol.ErrorEvent;
 import com.openconnect.backend.realtime.WsProtocol.MsgAckEvent;
 import com.openconnect.backend.realtime.WsProtocol.MsgDeletedEvent;
@@ -16,6 +31,7 @@ import com.openconnect.backend.realtime.WsProtocol.ReactionUpdatedEvent;
 import com.openconnect.backend.realtime.WsProtocol.TypingEvent;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -34,19 +50,28 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(ChatWebSocketHandler.class);
 
     private final InMemorySessionRegistry sessionRegistry;
+    private final InMemoryCallRegistry callRegistry;
     private final MessageService messageService;
     private final ChannelService channelService;
+    private final ChannelRepository channelRepository;
+    private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
 
     public ChatWebSocketHandler(
             InMemorySessionRegistry sessionRegistry,
+            InMemoryCallRegistry callRegistry,
             MessageService messageService,
             ChannelService channelService,
+            ChannelRepository channelRepository,
+            UserRepository userRepository,
             ObjectMapper objectMapper
     ) {
         this.sessionRegistry = sessionRegistry;
+        this.callRegistry = callRegistry;
         this.messageService = messageService;
         this.channelService = channelService;
+        this.channelRepository = channelRepository;
+        this.userRepository = userRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -81,6 +106,15 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 case "reaction.toggle" -> handleReactionToggle(userId, root);
                 case "read.ack" -> handleReadAck(userId, root);
                 case "typing.start" -> handleTyping(userId, root);
+                // 1-on-1 DM WebRTC Voice Call signaling
+                case "call.invite" -> handleCallInvite(session, userId, root);
+                case "call.accept" -> handleCallAccept(session, userId, root);
+                case "call.reject" -> handleCallTerminate(userId, root, "REJECTED");
+                case "call.cancel" -> handleCallTerminate(userId, root, "CANCELLED");
+                case "call.end" -> handleCallTerminate(userId, root, "ENDED");
+                case "call.offer" -> handleCallRelay(userId, root, "offer");
+                case "call.answer" -> handleCallRelay(userId, root, "answer");
+                case "call.ice" -> handleCallRelay(userId, root, "ice");
                 default -> sessionRegistry.sendToSession(
                         session, ErrorEvent.of("UNKNOWN_EVENT", "Unsupported event type: " + type, clientMsgId));
             }
@@ -100,6 +134,10 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         }
         boolean wentOffline = sessionRegistry.unregister(userId, session);
         if (wentOffline) {
+            callRegistry.endActiveCallForUser(userId).ifPresent(call -> {
+                UUID other = call.otherParty(userId);
+                sessionRegistry.sendToUser(other, CallEndedEvent.of(call.getCallId(), call.getChannelId(), "PEER_DISCONNECTED"));
+            });
             Set<UUID> peers = channelService.getPeerUserIds(userId);
             sessionRegistry.sendToUsers(peers, PresenceUpdateEvent.offline(userId));
         }
@@ -163,6 +201,98 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 .filter(id -> !id.equals(userId))
                 .toList();
         sessionRegistry.sendToUsers(recipients, TypingEvent.of(channelId, userId, Instant.now().plusSeconds(4)));
+    }
+
+    private void handleCallInvite(WebSocketSession session, UUID callerId, JsonNode root) {
+        UUID channelId = requireUuid(root, "channelId");
+        channelService.requireMember(channelId, callerId);
+
+        Channel channel = channelRepository.findById(channelId)
+                .orElseThrow(() -> ApiException.notFound("CHANNEL_NOT_FOUND", "Channel not found"));
+        if (channel.getType() != ChannelType.DM) {
+            throw ApiException.badRequest("DM_ONLY", "Voice calls are currently supported in Direct Messages only");
+        }
+
+        UUID calleeId = channelService.getMemberUserIds(channelId).stream()
+                .filter(id -> !id.equals(callerId))
+                .findFirst()
+                .orElseThrow(() -> ApiException.badRequest("NO_PEER", "No recipient found in DM"));
+
+        if (!sessionRegistry.isOnline(calleeId)) {
+            sessionRegistry.sendToSession(session, CallEndedEvent.of(UUID.randomUUID(), channelId, "OFFLINE"));
+            return;
+        }
+
+        Optional<ActiveCall> created = callRegistry.startCall(channelId, callerId, calleeId);
+        if (created.isEmpty()) {
+            sessionRegistry.sendToSession(session, CallEndedEvent.of(UUID.randomUUID(), channelId, "BUSY"));
+            return;
+        }
+
+        ActiveCall call = created.get();
+        User caller = userRepository.findById(callerId)
+                .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "Caller not found"));
+        User callee = userRepository.findById(calleeId)
+                .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "Callee not found"));
+
+        CallPeerInfo callerInfo = new CallPeerInfo(caller.getId(), caller.getUsername(), caller.getDisplayName());
+        CallPeerInfo calleeInfo = new CallPeerInfo(callee.getId(), callee.getUsername(), callee.getDisplayName());
+
+        sessionRegistry.sendToSession(session, CallRingingEvent.of(call.getCallId(), channelId, calleeInfo));
+        sessionRegistry.sendToUser(calleeId, CallIncomingEvent.of(call.getCallId(), channelId, callerInfo));
+    }
+
+    private void handleCallAccept(WebSocketSession session, UUID calleeId, JsonNode root) {
+        UUID callId = requireUuid(root, "callId");
+        Optional<ActiveCall> accepted = callRegistry.acceptCall(callId, calleeId);
+        if (accepted.isEmpty()) {
+            sessionRegistry.sendToSession(session, CallEndedEvent.of(callId, null, "EXPIRED"));
+            return;
+        }
+        ActiveCall call = accepted.get();
+        sessionRegistry.sendToUser(call.getCallerId(), CallAcceptedEvent.of(call.getCallId(), call.getChannelId()));
+        // Silence ringing on callee's other open tabs/devices
+        sessionRegistry.sendToUserExceptSession(calleeId, session.getId(), CallHandledEvent.of(call.getCallId()));
+    }
+
+    private void handleCallTerminate(UUID userId, JsonNode root, String reason) {
+        UUID callId = requireUuid(root, "callId");
+        callRegistry.endCall(callId, userId).ifPresent(call -> {
+            UUID other = call.otherParty(userId);
+            CallEndedEvent event = CallEndedEvent.of(call.getCallId(), call.getChannelId(), reason);
+            sessionRegistry.sendToUser(other, event);
+            sessionRegistry.sendToUser(userId, event);
+        });
+    }
+
+    private void handleCallRelay(UUID senderId, JsonNode root, String kind) {
+        UUID callId = requireUuid(root, "callId");
+        ActiveCall call = callRegistry.getCall(callId).orElse(null);
+        if (call == null || !call.involves(senderId)) {
+            return;
+        }
+        UUID recipient = call.otherParty(senderId);
+        switch (kind) {
+            case "offer" -> {
+                JsonNode sdp = root.get("sdp");
+                if (sdp != null && !sdp.isNull()) {
+                    sessionRegistry.sendToUser(recipient, CallOfferEvent.of(callId, sdp));
+                }
+            }
+            case "answer" -> {
+                JsonNode sdp = root.get("sdp");
+                if (sdp != null && !sdp.isNull()) {
+                    sessionRegistry.sendToUser(recipient, CallAnswerEvent.of(callId, sdp));
+                }
+            }
+            case "ice" -> {
+                JsonNode candidate = root.get("candidate");
+                if (candidate != null && !candidate.isNull()) {
+                    sessionRegistry.sendToUser(recipient, CallIceEvent.of(callId, candidate));
+                }
+            }
+            default -> {}
+        }
     }
 
     private static UUID getUserId(WebSocketSession session) {

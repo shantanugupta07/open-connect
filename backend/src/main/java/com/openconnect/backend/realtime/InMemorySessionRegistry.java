@@ -101,6 +101,22 @@ public class InMemorySessionRegistry implements EventBroadcaster, PresenceStore 
         }
     }
 
+    public void sendToUserExceptSession(UUID userId, String excludeSessionId, Object event) {
+        Map<String, WebSocketSession> sessions = userSessions.get(userId);
+        if (sessions == null || sessions.isEmpty()) {
+            return;
+        }
+        TextMessage payload = serialize(event);
+        if (payload == null) {
+            return;
+        }
+        for (Map.Entry<String, WebSocketSession> entry : sessions.entrySet()) {
+            if (!entry.getKey().equals(excludeSessionId)) {
+                sendRaw(entry.getValue(), payload);
+            }
+        }
+    }
+
     @Override
     public void sendToUsers(Collection<UUID> userIds, Object event) {
         if (userIds == null || userIds.isEmpty()) {
