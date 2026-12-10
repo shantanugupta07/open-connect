@@ -10,6 +10,7 @@ import com.openconnect.backend.config.ApiException;
 import com.openconnect.backend.realtime.EventBroadcaster;
 import com.openconnect.backend.realtime.PresenceStore;
 import com.openconnect.backend.realtime.WsProtocol.ChannelSyncEvent;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -51,6 +52,8 @@ public class ChannelService {
         for (var row : memberRepository.countUnreadsForUser(userId)) {
             unreadMap.put(row.getChannelId(), row.getUnreadCount());
         }
+        Map<UUID, ChannelMember> membershipByChannel = memberRepository.findByIdUserIdAndHiddenFalse(userId).stream()
+                .collect(Collectors.toMap(m -> m.getId().getChannelId(), Function.identity()));
 
         // Batch-resolve DM peer users from dmPairKey ("uuidA:uuidB")
         Map<UUID, UUID> dmPeerIdByChannel = new HashMap<>();
@@ -82,7 +85,9 @@ public class ChannelService {
                                     peer.getAvatarKey(),
                                     onlinePeers.contains(peer.getId()))
                             : null;
-                    return toSummary(c, unreadMap.getOrDefault(c.getId(), 0L), dmPeer);
+                    ChannelMember mem = membershipByChannel.get(c.getId());
+                    boolean archived = mem != null && mem.getArchivedAt() != null;
+                    return toSummary(c, unreadMap.getOrDefault(c.getId(), 0L), archived, dmPeer);
                 })
                 .toList();
     }
@@ -90,7 +95,7 @@ public class ChannelService {
     @Transactional(readOnly = true)
     public List<ChannelSummaryResponse> listPublicChannels() {
         return channelRepository.findByTypeOrderByNameAsc(ChannelType.PUBLIC).stream()
-                .map(c -> toSummary(c, 0L, null))
+                .map(c -> toSummary(c, 0L, false, null))
                 .toList();
     }
 
@@ -124,7 +129,7 @@ public class ChannelService {
             }
         }
 
-        return toSummary(channel, 0L, null);
+        return toSummary(channel, 0L, false, null);
     }
 
     @Transactional
@@ -147,6 +152,15 @@ public class ChannelService {
             return saved;
         });
 
+        // If user previously archived or deleted this DM, bring it back cleanly
+        memberRepository.findByIdChannelIdAndIdUserId(channel.getId(), userId).ifPresent(m -> {
+            if (m.isHidden() || m.getArchivedAt() != null) {
+                m.setHidden(false);
+                m.setArchivedAt(null);
+                memberRepository.save(m);
+            }
+        });
+
         UserSummaryResponse dmPeer = new UserSummaryResponse(
                 targetUser.getId(),
                 targetUser.getUsername(),
@@ -154,7 +168,7 @@ public class ChannelService {
                 targetUser.getAvatarKey(),
                 presenceStore.isOnline(targetUser.getId())
         );
-        return toSummary(channel, 0L, dmPeer);
+        return toSummary(channel, 0L, false, dmPeer);
     }
 
     @Transactional
@@ -169,7 +183,55 @@ public class ChannelService {
             List<UUID> allMembers = memberRepository.findUserIdsByChannelId(channelId);
             eventBroadcaster.sendToUsers(allMembers, ChannelSyncEvent.of(channelId, "ADDED"));
         }
-        return toSummary(channel, 0L, null);
+        return toSummary(channel, 0L, false, null);
+    }
+
+    @Transactional
+    public void archiveChannel(UUID userId, UUID channelId) {
+        ChannelMember member = requireMember(channelId, userId);
+        member.setArchivedAt(Instant.now());
+        member.setHidden(false);
+        memberRepository.save(member);
+    }
+
+    @Transactional
+    public void unarchiveChannel(UUID userId, UUID channelId) {
+        ChannelMember member = requireMember(channelId, userId);
+        member.setArchivedAt(null);
+        member.setHidden(false);
+        memberRepository.save(member);
+    }
+
+    @Transactional
+    public void deleteDmForUser(UUID userId, UUID channelId) {
+        Channel channel = channelRepository.findById(channelId)
+                .orElseThrow(() -> ApiException.notFound("CHANNEL_NOT_FOUND", "Channel not found"));
+        if (channel.getType() != ChannelType.DM) {
+            throw ApiException.badRequest("NOT_A_DM", "Use leave channel for non-DM channels");
+        }
+        ChannelMember member = requireMember(channelId, userId);
+        UUID cutoff = maxUuidV7Now();
+        member.setClearedBeforeId(cutoff);
+        member.setLastReadMessageId(cutoff);
+        member.setHidden(true);
+        member.setArchivedAt(null);
+        memberRepository.save(member);
+    }
+
+    private static UUID maxUuidV7Now() {
+        long ms = System.currentTimeMillis();
+        long msb = (ms << 16) | 0x7FFFL;
+        long lsb = 0xBFFFFFFFFFFFFFFFL;
+        return new UUID(msb, lsb);
+    }
+
+    @Transactional
+    public void restoreMembersOnNewMessage(UUID channelId) {
+        int restored = memberRepository.restoreAllForChannel(channelId);
+        if (restored > 0) {
+            List<UUID> members = memberRepository.findUserIdsByChannelId(channelId);
+            eventBroadcaster.sendToUsers(members, ChannelSyncEvent.of(channelId, "ADDED"));
+        }
     }
 
     @Transactional(readOnly = true)
@@ -230,7 +292,7 @@ public class ChannelService {
         Channel channel = channelRepository.findById(channelId)
                 .orElseThrow(() -> ApiException.notFound("CHANNEL_NOT_FOUND", "Channel not found"));
         if (channel.getType() == ChannelType.DM) {
-            throw ApiException.badRequest("DM_IMMUTABLE", "Cannot remove members from a direct message");
+            throw ApiException.badRequest("DM_IMMUTABLE", "Use DELETE /api/v1/channels/{id}/dm to remove a direct message");
         }
 
         ChannelMember requester = requireMember(channelId, requesterId);
@@ -240,9 +302,32 @@ public class ChannelService {
 
         ChannelMember target = memberRepository.findByIdChannelIdAndIdUserId(channelId, targetUserId)
                 .orElseThrow(() -> ApiException.notFound("MEMBER_NOT_FOUND", "User is not a member of this channel"));
+        boolean removedWasOwner = target.getRole() == ChannelRole.OWNER;
         memberRepository.delete(target);
+        memberRepository.flush();
 
-        Set<UUID> notify = new HashSet<>(memberRepository.findUserIdsByChannelId(channelId));
+        List<ChannelMember> remaining = memberRepository.findByIdChannelIdOrderByJoinedAtAsc(channelId);
+        if (remaining.isEmpty()) {
+            if (channel.getType() == ChannelType.PRIVATE || channel.getType() == ChannelType.GROUP) {
+                channelRepository.delete(channel);
+            }
+            eventBroadcaster.sendToUser(targetUserId, ChannelSyncEvent.of(channelId, "REMOVED"));
+            return;
+        }
+
+        // Automatic Owner handoff if the last OWNER left
+        if (removedWasOwner && remaining.stream().noneMatch(m -> m.getRole() == ChannelRole.OWNER)) {
+            ChannelMember successor = remaining.stream()
+                    .filter(m -> m.getRole() == ChannelRole.ADMIN)
+                    .findFirst()
+                    .orElse(remaining.getFirst());
+            successor.setRole(ChannelRole.OWNER);
+            memberRepository.save(successor);
+        }
+
+        Set<UUID> notify = remaining.stream()
+                .map(m -> m.getId().getUserId())
+                .collect(Collectors.toSet());
         notify.add(targetUserId);
         eventBroadcaster.sendToUsers(notify, ChannelSyncEvent.of(channelId, "REMOVED"));
     }
@@ -306,7 +391,12 @@ public class ChannelService {
         }
     }
 
-    private static ChannelSummaryResponse toSummary(Channel channel, long unreadCount, UserSummaryResponse dmPeer) {
+    private static ChannelSummaryResponse toSummary(
+            Channel channel,
+            long unreadCount,
+            boolean archived,
+            UserSummaryResponse dmPeer
+    ) {
         String resolvedName = (channel.getType() == ChannelType.DM && dmPeer != null)
                 ? dmPeer.displayName()
                 : channel.getName();
@@ -317,6 +407,7 @@ public class ChannelService {
                 channel.getDescription(),
                 channel.getCreatedBy(),
                 unreadCount,
+                archived,
                 dmPeer,
                 channel.getCreatedAt(),
                 channel.getUpdatedAt()

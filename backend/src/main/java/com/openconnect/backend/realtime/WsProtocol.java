@@ -115,15 +115,15 @@ public final class WsProtocol {
 
     public record CallPeerInfo(UUID id, String username, String displayName) {}
 
-    public record CallRingingEvent(String type, UUID callId, UUID channelId, CallPeerInfo callee) {
-        public static CallRingingEvent of(UUID callId, UUID channelId, CallPeerInfo callee) {
-            return new CallRingingEvent("call.ringing", callId, channelId, callee);
+    public record CallRingingEvent(String type, UUID callId, UUID channelId, CallPeerInfo callee, String mediaType) {
+        public static CallRingingEvent of(UUID callId, UUID channelId, CallPeerInfo callee, String mediaType) {
+            return new CallRingingEvent("call.ringing", callId, channelId, callee, mediaType);
         }
     }
 
-    public record CallIncomingEvent(String type, UUID callId, UUID channelId, CallPeerInfo caller) {
-        public static CallIncomingEvent of(UUID callId, UUID channelId, CallPeerInfo caller) {
-            return new CallIncomingEvent("call.incoming", callId, channelId, caller);
+    public record CallIncomingEvent(String type, UUID callId, UUID channelId, CallPeerInfo caller, String mediaType) {
+        public static CallIncomingEvent of(UUID callId, UUID channelId, CallPeerInfo caller, String mediaType) {
+            return new CallIncomingEvent("call.incoming", callId, channelId, caller, mediaType);
         }
     }
 
@@ -160,6 +160,30 @@ public final class WsProtocol {
     public record CallEndedEvent(String type, UUID callId, UUID channelId, String reason) {
         public static CallEndedEvent of(UUID callId, UUID channelId, String reason) {
             return new CallEndedEvent("call.ended", callId, channelId, reason);
+        }
+    }
+
+    public record CallMediaEvent(String type, UUID callId, boolean videoEnabled, boolean screenSharing) {
+        public static CallMediaEvent of(UUID callId, boolean videoEnabled, boolean screenSharing) {
+            return new CallMediaEvent("call.media", callId, videoEnabled, screenSharing);
+        }
+    }
+
+    public record CallControlRequestEvent(String type, UUID callId) {
+        public static CallControlRequestEvent of(UUID callId) {
+            return new CallControlRequestEvent("call.control.request", callId);
+        }
+    }
+
+    public record CallControlGrantEvent(String type, UUID callId, boolean granted) {
+        public static CallControlGrantEvent of(UUID callId, boolean granted) {
+            return new CallControlGrantEvent("call.control.grant", callId, granted);
+        }
+    }
+
+    public record CallControlRevokeEvent(String type, UUID callId, String reason) {
+        public static CallControlRevokeEvent of(UUID callId, String reason) {
+            return new CallControlRevokeEvent("call.control.revoke", callId, reason);
         }
     }
 }

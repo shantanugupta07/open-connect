@@ -102,6 +102,7 @@ public class MessageService {
                 c.setUpdatedAt(saved.getCreatedAt());
                 channelRepository.save(c);
             });
+            channelService.restoreMembersOnNewMessage(channelId);
             return MessageResponse.from(saved, linked, List.of());
         } catch (DataIntegrityViolationException ex) {
             return messageRepository.findBySenderIdAndClientMsgId(senderId, clientMsgId)
@@ -180,7 +181,7 @@ public class MessageService {
 
     @Transactional(readOnly = true)
     public MessagePageResponse getMessages(UUID userId, UUID channelId, UUID before, UUID after, int requestedLimit) {
-        channelService.requireMember(channelId, userId);
+        ChannelMember membership = channelService.requireMember(channelId, userId);
 
         if (before != null && after != null) {
             throw ApiException.badRequest("CONFLICTING_CURSORS", "Specify either 'before' or 'after', not both");
@@ -188,14 +189,22 @@ public class MessageService {
 
         int limit = Math.max(1, Math.min(requestedLimit, MAX_PAGE_SIZE));
         PageRequest page = PageRequest.of(0, limit + 1);
+        UUID clearedBeforeId = membership.getClearedBeforeId();
 
         List<Message> rows;
         if (after != null) {
-            rows = messageRepository.findAfter(channelId, after, page);
+            UUID effectiveAfter = (clearedBeforeId != null && clearedBeforeId.compareTo(after) > 0)
+                    ? clearedBeforeId
+                    : after;
+            rows = messageRepository.findAfter(channelId, effectiveAfter, page);
         } else if (before != null) {
-            rows = messageRepository.findBefore(channelId, before, page);
+            rows = clearedBeforeId != null
+                    ? messageRepository.findBeforeAfterCutoff(channelId, before, clearedBeforeId, page)
+                    : messageRepository.findBefore(channelId, before, page);
         } else {
-            rows = messageRepository.findLatest(channelId, page);
+            rows = clearedBeforeId != null
+                    ? messageRepository.findLatestAfterCutoff(channelId, clearedBeforeId, page)
+                    : messageRepository.findLatest(channelId, page);
         }
 
         boolean hasMore = rows.size() > limit;

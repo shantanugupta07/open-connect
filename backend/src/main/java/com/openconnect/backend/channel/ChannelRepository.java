@@ -15,7 +15,7 @@ public interface ChannelRepository extends JpaRepository<Channel, UUID> {
     @Query("""
             SELECT c FROM Channel c
             JOIN ChannelMember cm ON cm.id.channelId = c.id
-            WHERE cm.id.userId = :userId
+            WHERE cm.id.userId = :userId AND cm.hidden = false
             ORDER BY c.updatedAt DESC
             """)
     List<Channel> findAllForUser(UUID userId);

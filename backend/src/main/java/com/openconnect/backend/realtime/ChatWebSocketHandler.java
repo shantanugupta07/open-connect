@@ -13,10 +13,14 @@ import com.openconnect.backend.message.MessageService;
 import com.openconnect.backend.realtime.InMemoryCallRegistry.ActiveCall;
 import com.openconnect.backend.realtime.WsProtocol.CallAcceptedEvent;
 import com.openconnect.backend.realtime.WsProtocol.CallAnswerEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallControlGrantEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallControlRequestEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallControlRevokeEvent;
 import com.openconnect.backend.realtime.WsProtocol.CallEndedEvent;
 import com.openconnect.backend.realtime.WsProtocol.CallHandledEvent;
 import com.openconnect.backend.realtime.WsProtocol.CallIceEvent;
 import com.openconnect.backend.realtime.WsProtocol.CallIncomingEvent;
+import com.openconnect.backend.realtime.WsProtocol.CallMediaEvent;
 import com.openconnect.backend.realtime.WsProtocol.CallOfferEvent;
 import com.openconnect.backend.realtime.WsProtocol.CallPeerInfo;
 import com.openconnect.backend.realtime.WsProtocol.CallRingingEvent;
@@ -115,6 +119,10 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 case "call.offer" -> handleCallRelay(userId, root, "offer");
                 case "call.answer" -> handleCallRelay(userId, root, "answer");
                 case "call.ice" -> handleCallRelay(userId, root, "ice");
+                case "call.media" -> handleCallMedia(userId, root);
+                case "call.control.request" -> handleCallControl(userId, root, "request");
+                case "call.control.grant" -> handleCallControl(userId, root, "grant");
+                case "call.control.revoke" -> handleCallControl(userId, root, "revoke");
                 default -> sessionRegistry.sendToSession(
                         session, ErrorEvent.of("UNKNOWN_EVENT", "Unsupported event type: " + type, clientMsgId));
             }
@@ -134,12 +142,16 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         }
         boolean wentOffline = sessionRegistry.unregister(userId, session);
         if (wentOffline) {
+            // End any active voice call immediately since WebRTC media cannot survive a page reload
             callRegistry.endActiveCallForUser(userId).ifPresent(call -> {
                 UUID other = call.otherParty(userId);
                 sessionRegistry.sendToUser(other, CallEndedEvent.of(call.getCallId(), call.getChannelId(), "PEER_DISCONNECTED"));
             });
-            Set<UUID> peers = channelService.getPeerUserIds(userId);
-            sessionRegistry.sendToUsers(peers, PresenceUpdateEvent.offline(userId));
+            // Delay OFFLINE presence broadcast by 5s so quick page refreshes don't blink peers' UI
+            sessionRegistry.scheduleOffline(userId, () -> {
+                Set<UUID> peers = channelService.getPeerUserIds(userId);
+                sessionRegistry.sendToUsers(peers, PresenceUpdateEvent.offline(userId));
+            });
         }
     }
 
@@ -235,11 +247,14 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         User callee = userRepository.findById(calleeId)
                 .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "Callee not found"));
 
+        String rawMediaType = textOrNull(root, "mediaType");
+        String mediaType = "VIDEO".equalsIgnoreCase(rawMediaType) ? "VIDEO" : "AUDIO";
+
         CallPeerInfo callerInfo = new CallPeerInfo(caller.getId(), caller.getUsername(), caller.getDisplayName());
         CallPeerInfo calleeInfo = new CallPeerInfo(callee.getId(), callee.getUsername(), callee.getDisplayName());
 
-        sessionRegistry.sendToSession(session, CallRingingEvent.of(call.getCallId(), channelId, calleeInfo));
-        sessionRegistry.sendToUser(calleeId, CallIncomingEvent.of(call.getCallId(), channelId, callerInfo));
+        sessionRegistry.sendToSession(session, CallRingingEvent.of(call.getCallId(), channelId, calleeInfo, mediaType));
+        sessionRegistry.sendToUser(calleeId, CallIncomingEvent.of(call.getCallId(), channelId, callerInfo, mediaType));
     }
 
     private void handleCallAccept(WebSocketSession session, UUID calleeId, JsonNode root) {
@@ -290,6 +305,39 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 if (candidate != null && !candidate.isNull()) {
                     sessionRegistry.sendToUser(recipient, CallIceEvent.of(callId, candidate));
                 }
+            }
+            default -> {}
+        }
+    }
+
+    private void handleCallMedia(UUID senderId, JsonNode root) {
+        UUID callId = requireUuid(root, "callId");
+        ActiveCall call = callRegistry.getCall(callId).orElse(null);
+        if (call == null || !call.involves(senderId)) {
+            return;
+        }
+        boolean videoEnabled = root.path("videoEnabled").asBoolean(false);
+        boolean screenSharing = root.path("screenSharing").asBoolean(false);
+        UUID recipient = call.otherParty(senderId);
+        sessionRegistry.sendToUser(recipient, CallMediaEvent.of(callId, videoEnabled, screenSharing));
+    }
+
+    private void handleCallControl(UUID senderId, JsonNode root, String action) {
+        UUID callId = requireUuid(root, "callId");
+        ActiveCall call = callRegistry.getCall(callId).orElse(null);
+        if (call == null || !call.involves(senderId)) {
+            return;
+        }
+        UUID recipient = call.otherParty(senderId);
+        switch (action) {
+            case "request" -> sessionRegistry.sendToUser(recipient, CallControlRequestEvent.of(callId));
+            case "grant" -> {
+                boolean granted = root.path("granted").asBoolean(false);
+                sessionRegistry.sendToUser(recipient, CallControlGrantEvent.of(callId, granted));
+            }
+            case "revoke" -> {
+                String reason = textOrNull(root, "reason");
+                sessionRegistry.sendToUser(recipient, CallControlRevokeEvent.of(callId, reason != null ? reason : "REVOKED"));
             }
             default -> {}
         }

@@ -30,6 +30,15 @@ public class ChannelMember {
     @Column(name = "last_read_message_id")
     private UUID lastReadMessageId;
 
+    @Column(name = "archived_at")
+    private Instant archivedAt;
+
+    @Column(name = "cleared_before_id")
+    private UUID clearedBeforeId;
+
+    @Column(nullable = false)
+    private boolean hidden = false;
+
     @Column(name = "joined_at", nullable = false, updatable = false)
     private Instant joinedAt;
 

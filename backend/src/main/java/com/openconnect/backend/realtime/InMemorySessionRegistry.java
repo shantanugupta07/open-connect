@@ -1,5 +1,6 @@
 package com.openconnect.backend.realtime;
 
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Collection;
@@ -8,8 +9,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -23,28 +29,54 @@ public class InMemorySessionRegistry implements EventBroadcaster, PresenceStore 
     private static final int SEND_TIME_LIMIT_MS = 5_000;
     private static final int BUFFER_SIZE_LIMIT_BYTES = 64 * 1024;
     private static final long TYPING_THROTTLE_MILLIS = 3_000;
+    private static final long DEFAULT_OFFLINE_GRACE_MILLIS = 5_000;
 
     private final ObjectMapper objectMapper;
+    private final long offlineGraceMillis;
     private final ConcurrentHashMap<UUID, Map<String, WebSocketSession>> userSessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, ScheduledFuture<?>> pendingOfflineTasks = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> typingTimestamps = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService presenceScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "presence-grace-timer");
+        t.setDaemon(true);
+        return t;
+    });
 
+    @Autowired
     public InMemorySessionRegistry(ObjectMapper objectMapper) {
+        this(objectMapper, DEFAULT_OFFLINE_GRACE_MILLIS);
+    }
+
+    InMemorySessionRegistry(ObjectMapper objectMapper, long offlineGraceMillis) {
         this.objectMapper = objectMapper;
+        this.offlineGraceMillis = offlineGraceMillis;
+    }
+
+    @PreDestroy
+    void shutdown() {
+        presenceScheduler.shutdownNow();
     }
 
     public boolean register(UUID userId, WebSocketSession session) {
         WebSocketSession safeSession = new ConcurrentWebSocketSessionDecorator(
                 session, SEND_TIME_LIMIT_MS, BUFFER_SIZE_LIMIT_BYTES);
-        boolean[] becameOnline = {false};
+
+        // Cancel any pending offline timer (e.g. user refreshed the browser tab)
+        ScheduledFuture<?> pending = pendingOfflineTasks.remove(userId);
+        boolean wasInGracePeriod = pending != null && pending.cancel(false);
+
+        boolean[] hadNoSessions = {false};
         userSessions.compute(userId, (k, existing) -> {
             if (existing == null || existing.isEmpty()) {
-                becameOnline[0] = true;
+                hadNoSessions[0] = true;
                 existing = new ConcurrentHashMap<>();
             }
             existing.put(session.getId(), safeSession);
             return existing;
         });
-        return becameOnline[0];
+
+        // Only report newly ONLINE if the user wasn't already kept online by the grace period
+        return hadNoSessions[0] && !wasInGracePeriod;
     }
 
     public boolean unregister(UUID userId, WebSocketSession session) {
@@ -58,6 +90,24 @@ public class InMemorySessionRegistry implements EventBroadcaster, PresenceStore 
             return existing;
         });
         return wentOffline[0];
+    }
+
+    public void scheduleOffline(UUID userId, Runnable onConfirmedOffline) {
+        ScheduledFuture<?> existing = pendingOfflineTasks.remove(userId);
+        if (existing != null) {
+            existing.cancel(false);
+        }
+        ScheduledFuture<?> future = presenceScheduler.schedule(() -> {
+            pendingOfflineTasks.remove(userId);
+            if (!hasActiveSessions(userId)) {
+                try {
+                    onConfirmedOffline.run();
+                } catch (Exception ex) {
+                    log.debug("Error running offline presence callback for {}: {}", userId, ex.getMessage());
+                }
+            }
+        }, offlineGraceMillis, TimeUnit.MILLISECONDS);
+        pendingOfflineTasks.put(userId, future);
     }
 
     public boolean allowTyping(UUID channelId, UUID userId) {
@@ -138,8 +188,7 @@ public class InMemorySessionRegistry implements EventBroadcaster, PresenceStore 
 
     @Override
     public boolean isOnline(UUID userId) {
-        Map<String, WebSocketSession> sessions = userSessions.get(userId);
-        return sessions != null && !sessions.isEmpty();
+        return hasActiveSessions(userId) || pendingOfflineTasks.containsKey(userId);
     }
 
     @Override
@@ -151,6 +200,11 @@ public class InMemorySessionRegistry implements EventBroadcaster, PresenceStore 
             }
         }
         return online;
+    }
+
+    private boolean hasActiveSessions(UUID userId) {
+        Map<String, WebSocketSession> sessions = userSessions.get(userId);
+        return sessions != null && !sessions.isEmpty();
     }
 
     private TextMessage serialize(Object event) {

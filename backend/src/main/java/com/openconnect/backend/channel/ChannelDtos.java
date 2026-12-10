@@ -34,6 +34,7 @@ public final class ChannelDtos {
             String description,
             UUID createdBy,
             long unreadCount,
+            boolean archived,
             UserSummaryResponse dmPeer,
             Instant createdAt,
             Instant updatedAt

@@ -16,6 +16,10 @@ public interface ChannelMemberRepository extends JpaRepository<ChannelMember, Ch
 
     List<ChannelMember> findByIdChannelId(UUID channelId);
 
+    List<ChannelMember> findByIdChannelIdOrderByJoinedAtAsc(UUID channelId);
+
+    List<ChannelMember> findByIdUserIdAndHiddenFalse(UUID userId);
+
     @Query("SELECT cm.id.userId FROM ChannelMember cm WHERE cm.id.channelId = :channelId")
     List<UUID> findUserIdsByChannelId(UUID channelId);
 
@@ -34,7 +38,8 @@ public interface ChannelMemberRepository extends JpaRepository<ChannelMember, Ch
              AND m.deleted_at IS NULL
              AND m.sender_id <> cm.user_id
              AND (cm.last_read_message_id IS NULL OR m.id > cm.last_read_message_id)
-            WHERE cm.user_id = :userId
+             AND (cm.cleared_before_id IS NULL OR m.id > cm.cleared_before_id)
+            WHERE cm.user_id = :userId AND cm.hidden = FALSE
             GROUP BY cm.channel_id
             """, nativeQuery = true)
     List<UnreadCountProjection> countUnreadsForUser(UUID userId);
@@ -48,6 +53,15 @@ public interface ChannelMemberRepository extends JpaRepository<ChannelMember, Ch
               AND (last_read_message_id IS NULL OR last_read_message_id < :messageId)
             """, nativeQuery = true)
     int updateLastReadMonotonic(UUID channelId, UUID userId, UUID messageId);
+
+    @Modifying
+    @Query(value = """
+            UPDATE channel_members
+            SET archived_at = NULL, hidden = FALSE
+            WHERE channel_id = :channelId
+              AND (archived_at IS NOT NULL OR hidden = TRUE)
+            """, nativeQuery = true)
+    int restoreAllForChannel(UUID channelId);
 
     interface UnreadCountProjection {
         UUID getChannelId();

@@ -94,16 +94,18 @@ class VoiceCallSignalingTest {
         WebSocketSession charlieWs = connectWs(charlie.accessToken(), charlieInbox);
 
         try {
-            // 1. Alice invites Bob
+            // 1. Alice invites Bob to a VIDEO call
             aliceWs.sendMessage(new TextMessage(objectMapper.writeValueAsString(Map.of(
                     "type", "call.invite",
-                    "channelId", dmAB.id().toString()
+                    "channelId", dmAB.id().toString(),
+                    "mediaType", "VIDEO"
             ))));
 
             JsonNode ringing = pollForType(aliceInbox, "call.ringing");
             JsonNode incoming = pollForType(bobInbox, "call.incoming");
             assertThat(ringing).isNotNull();
             assertThat(incoming).isNotNull();
+            assertThat(incoming.get("mediaType").asString()).isEqualTo("VIDEO");
             String callId = ringing.get("callId").asString();
             assertThat(incoming.get("callId").asString()).isEqualTo(callId);
 
@@ -149,6 +151,17 @@ class VoiceCallSignalingTest {
             ))));
             JsonNode ice = pollForType(bobInbox, "call.ice");
             assertThat(ice).isNotNull();
+
+            // 4b. Media state relay (screen sharing toggle)
+            aliceWs.sendMessage(new TextMessage(objectMapper.writeValueAsString(Map.of(
+                    "type", "call.media",
+                    "callId", callId,
+                    "videoEnabled", false,
+                    "screenSharing", true
+            ))));
+            JsonNode media = pollForType(bobInbox, "call.media");
+            assertThat(media).isNotNull();
+            assertThat(media.get("screenSharing").asBoolean()).isTrue();
 
             // 5. Alice disconnects abruptly -> Bob receives PEER_DISCONNECTED
             aliceWs.close();

@@ -20,10 +20,24 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
 
     @Query("""
             SELECT m FROM Message m
+            WHERE m.channelId = :channelId AND m.deletedAt IS NULL AND m.id > :cutoffId
+            ORDER BY m.id DESC
+            """)
+    List<Message> findLatestAfterCutoff(UUID channelId, UUID cutoffId, Pageable pageable);
+
+    @Query("""
+            SELECT m FROM Message m
             WHERE m.channelId = :channelId AND m.deletedAt IS NULL AND m.id < :beforeId
             ORDER BY m.id DESC
             """)
     List<Message> findBefore(UUID channelId, UUID beforeId, Pageable pageable);
+
+    @Query("""
+            SELECT m FROM Message m
+            WHERE m.channelId = :channelId AND m.deletedAt IS NULL AND m.id < :beforeId AND m.id > :cutoffId
+            ORDER BY m.id DESC
+            """)
+    List<Message> findBeforeAfterCutoff(UUID channelId, UUID beforeId, UUID cutoffId, Pageable pageable);
 
     @Query("""
             SELECT m FROM Message m
@@ -38,6 +52,8 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
             JOIN channel_members cm
               ON cm.channel_id = m.channel_id AND cm.user_id = :userId
             WHERE m.deleted_at IS NULL
+              AND cm.hidden = FALSE
+              AND (cm.cleared_before_id IS NULL OR m.id > cm.cleared_before_id)
               AND (CAST(:channelId AS uuid) IS NULL OR m.channel_id = CAST(:channelId AS uuid))
               AND m.search_vector @@ websearch_to_tsquery('english', :query)
             ORDER BY ts_rank(m.search_vector, websearch_to_tsquery('english', :query)) DESC, m.id DESC

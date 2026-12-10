@@ -4,6 +4,8 @@
 .env.*.local
 certs/
 *.pem
+*.key
+*.crt
 application-local.yaml
 application-local.yml
 application-local.properties
@@ -32,7 +34,9 @@ yarn-debug.log*
 pnpm-debug.log*
 
 # Tauri / Rust (desktop packaging)
-src-tauri/target/
+**/src-tauri/target/
+**/src-tauri/gen/
+**/src-tauri/WixTools/
 
 # IDEs & editors
 .idea/

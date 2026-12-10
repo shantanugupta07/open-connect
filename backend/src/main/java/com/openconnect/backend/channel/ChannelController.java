@@ -95,6 +95,33 @@ public class ChannelController {
         channelService.removeMember(user.id(), channelId, targetUserId);
     }
 
+    @PostMapping("/channels/{channelId}/archive")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void archiveChannel(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable UUID channelId
+    ) {
+        channelService.archiveChannel(user.id(), channelId);
+    }
+
+    @PostMapping("/channels/{channelId}/unarchive")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unarchiveChannel(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable UUID channelId
+    ) {
+        channelService.unarchiveChannel(user.id(), channelId);
+    }
+
+    @DeleteMapping("/channels/{channelId}/dm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteDm(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable UUID channelId
+    ) {
+        channelService.deleteDmForUser(user.id(), channelId);
+    }
+
     @GetMapping("/users/search")
     public List<UserSummaryResponse> searchUsers(@RequestParam("q") String query) {
         return channelService.searchUsers(query);
