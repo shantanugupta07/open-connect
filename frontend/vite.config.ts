@@ -7,19 +7,20 @@ const keyPath = './certs/key.pem';
 const certPath = './certs/cert.pem';
 const hasCerts = existsSync(keyPath) && existsSync(certPath);
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   envPrefix: ['VITE_', 'TAURI_'],
   server: {
     port: 5173,
     strictPort: true,
-    https: hasCerts
-      ? {
-          key: readFileSync(keyPath),
-          cert: readFileSync(certPath),
-        }
-      : undefined,
+    https:
+      hasCerts && mode !== 'tauri'
+        ? {
+            key: readFileSync(keyPath),
+            cert: readFileSync(certPath),
+          }
+        : undefined,
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8120',
@@ -39,4 +40,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

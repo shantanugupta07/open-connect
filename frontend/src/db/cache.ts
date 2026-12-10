@@ -59,6 +59,17 @@ export async function deleteCachedMessage(messageId: string) {
   }
 }
 
+export async function deleteCachedChannelData(channelId: string) {
+  try {
+    await Promise.all([
+      localDb.channels.delete(channelId),
+      localDb.messages.where('channelId').equals(channelId).delete(),
+    ]);
+  } catch {
+    // ignore
+  }
+}
+
 export async function clearLocalCache() {
   try {
     await Promise.all([localDb.channels.clear(), localDb.messages.clear()]);

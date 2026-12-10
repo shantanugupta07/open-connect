@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   ChevronDown,
   Compass,
   Globe,
@@ -38,6 +40,7 @@ export function Sidebar({
   const createChannel = useChatStore((s) => s.createChannel);
   const openDm = useChatStore((s) => s.openDm);
   const joinChannel = useChatStore((s) => s.joinChannel);
+  const unarchiveChannel = useChatStore((s) => s.unarchiveChannel);
   const logout = useChatStore((s) => s.logout);
 
   const theme = useThemeStore((s) => s.theme);
@@ -45,6 +48,7 @@ export function Sidebar({
 
   const [channelsOpen, setChannelsOpen] = useState(true);
   const [dmsOpen, setDmsOpen] = useState(true);
+  const [archivedOpen, setArchivedOpen] = useState(true);
 
   const [modal, setModal] = useState<'none' | 'create' | 'dm' | 'browse'>('none');
   const [newName, setNewName] = useState('');
@@ -67,8 +71,9 @@ export function Sidebar({
     return () => window.removeEventListener('keydown', onKey);
   }, [modal]);
 
-  const regularChannels = channels.filter((c) => c.type !== 'DM');
-  const dmChannels = channels.filter((c) => c.type === 'DM');
+  const regularChannels = channels.filter((c) => c.type !== 'DM' && !c.archived);
+  const dmChannels = channels.filter((c) => c.type === 'DM' && !c.archived);
+  const archivedChannels = channels.filter((c) => c.archived);
 
   async function handleCreateChannel(e: FormEvent) {
     e.preventDefault();
@@ -342,6 +347,62 @@ export function Sidebar({
             </div>
           )}
         </div>
+
+        {/* Archived Section (visible whenever user has archived chats) */}
+        {archivedChannels.length > 0 && (
+          <div className="border-t border-zinc-200/70 pt-3 dark:border-white/[0.06]">
+            <button
+              type="button"
+              onClick={() => setArchivedOpen((v) => !v)}
+              className="mb-1.5 flex w-full items-center justify-between rounded-lg px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-600 transition hover:bg-zinc-200/60 dark:text-zinc-400 dark:hover:bg-white/[0.05]"
+            >
+              <span className="flex items-center gap-1.5">
+                <ChevronDown className={`h-3 w-3 transition-transform ${archivedOpen ? '' : '-rotate-90'}`} />
+                <Archive className="h-3.5 w-3.5 text-indigo-500" />
+                <span>Archived</span>
+              </span>
+              <span className="rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-300">
+                {archivedChannels.length}
+              </span>
+            </button>
+
+            {archivedOpen && (
+              <div className="space-y-0.5">
+                {archivedChannels.map((ch) => {
+                  const active = ch.id === activeChannelId;
+                  const label = ch.dmPeer?.displayName ?? ch.name ?? `DM · ${ch.id.slice(0, 6)}`;
+                  return (
+                    <div
+                      key={ch.id}
+                      className={`group flex items-center justify-between rounded-lg px-2 py-1.5 text-[13px] transition ${
+                        active
+                          ? 'bg-indigo-500/12 font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200'
+                          : 'text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.05] dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void selectChannel(ch.id)}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <Archive className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                        <span className="truncate">{label}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void unarchiveChannel(ch.id)}
+                        title="Unarchive"
+                        className="rounded p-1 text-zinc-400 transition hover:bg-zinc-200 hover:text-indigo-600 dark:hover:bg-white/[0.08] dark:hover:text-indigo-300"
+                      >
+                        <ArchiveRestore className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* User Footer */}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { MessageSquare } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { CallOverlay } from './components/CallOverlay';
 import { ChatPane } from './components/ChatPane';
@@ -22,6 +23,7 @@ function readSavedLayout(): ChatLayout {
 
 export function App() {
   const user = useChatStore((s) => s.user);
+  const isBootstrapping = useChatStore((s) => s.isBootstrapping);
   const initSession = useChatStore((s) => s.initSession);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -55,6 +57,19 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  if (isBootstrapping) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-white dark:bg-[#16171C]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="flex h-11 w-11 animate-pulse items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/20">
+            <MessageSquare className="h-5 w-5" />
+          </div>
+          <span className="text-xs font-medium text-zinc-400 dark:text-zinc-500">Loading workspace...</span>
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return <AuthScreen />;

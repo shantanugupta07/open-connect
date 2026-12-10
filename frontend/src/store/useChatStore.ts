@@ -17,12 +17,14 @@ import {
   cacheChannels,
   cacheMessages,
   clearLocalCache,
+  deleteCachedChannelData,
   deleteCachedMessage,
   readCachedChannels,
   readCachedMessages,
 } from '../db/cache';
 
 const STORAGE_KEY = 'open_connect_session_v1';
+const LAST_CHANNEL_KEY = 'open_connect_last_channel_v1';
 
 interface StoredSession {
   accessToken: string;
@@ -36,6 +38,23 @@ function loadSession(): StoredSession | null {
     return raw ? (JSON.parse(raw) as StoredSession) : null;
   } catch {
     return null;
+  }
+}
+
+function loadLastChannelId(): string | null {
+  try {
+    return localStorage.getItem(LAST_CHANNEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveLastChannelId(channelId: string | null) {
+  try {
+    if (channelId) localStorage.setItem(LAST_CHANNEL_KEY, channelId);
+    else localStorage.removeItem(LAST_CHANNEL_KEY);
+  } catch {
+    // ignore
   }
 }
 
@@ -60,6 +79,8 @@ interface ChatState {
   user: User | null;
   accessToken: string | null;
   refreshToken: string | null;
+  isBootstrapping: boolean;
+  loadingChannelId: string | null;
   wsStatus: WsStatus;
 
   channels: ChannelSummary[];
@@ -88,6 +109,9 @@ interface ChatState {
   joinChannel: (channelId: string) => Promise<void>;
   addMembers: (channelId: string, userIds: string[]) => Promise<void>;
   removeMember: (channelId: string, targetUserId: string) => Promise<void>;
+  archiveChannel: (channelId: string) => Promise<void>;
+  unarchiveChannel: (channelId: string) => Promise<void>;
+  deleteDm: (channelId: string) => Promise<void>;
 
   sendMessage: (channelId: string, body: string, attachments?: Attachment[]) => void;
   editMessage: (messageId: string, body: string) => void;
@@ -273,6 +297,10 @@ export const useChatStore = create<ChatState>((set, get) => {
       case 'call.offer':
       case 'call.answer':
       case 'call.ice':
+      case 'call.media':
+      case 'call.control.request':
+      case 'call.control.grant':
+      case 'call.control.revoke':
       case 'call.ended': {
         useCallStore.getState().handleCallEvent(event);
         break;
@@ -330,10 +358,14 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
   });
 
+  const initialSession = loadSession();
+
   return {
-    user: null,
-    accessToken: null,
-    refreshToken: null,
+    user: initialSession?.user ?? null,
+    accessToken: initialSession?.accessToken ?? null,
+    refreshToken: initialSession?.refreshToken ?? null,
+    isBootstrapping: initialSession !== null,
+    loadingChannelId: null,
     wsStatus: 'disconnected',
     channels: [],
     activeChannelId: null,
@@ -346,20 +378,33 @@ export const useChatStore = create<ChatState>((set, get) => {
     initSession: async () => {
       if (sessionInitializing || wsClient) return;
       const stored = loadSession();
-      if (!stored) return;
-      sessionInitializing = true;
-      set({
-        user: stored.user,
-        accessToken: stored.accessToken,
-        refreshToken: stored.refreshToken,
-      });
-
-      const cachedChannels = await readCachedChannels();
-      if (cachedChannels.length > 0) {
-        set({ channels: cachedChannels });
+      if (!stored) {
+        set({ isBootstrapping: false });
+        return;
       }
+      sessionInitializing = true;
 
       try {
+        // Hydrate cached channels + last viewed channel messages in ONE atomic state update
+        const cachedChannels = await readCachedChannels();
+        if (cachedChannels.length > 0) {
+          const savedChannelId = loadLastChannelId();
+          const preferredId =
+            (savedChannelId && cachedChannels.some((c) => c.id === savedChannelId)
+              ? savedChannelId
+              : cachedChannels[0].id);
+          const cachedMsgs = await readCachedMessages(preferredId);
+          set({
+            user: stored.user,
+            accessToken: stored.accessToken,
+            refreshToken: stored.refreshToken,
+            channels: cachedChannels,
+            activeChannelId: preferredId,
+            messagesByChannel: cachedMsgs.length > 0 ? { [preferredId]: cachedMsgs } : {},
+            isBootstrapping: false,
+          });
+        }
+
         const me = await api.me();
         set({ user: me });
         saveSession({ accessToken: get().accessToken!, refreshToken: get().refreshToken!, user: me });
@@ -368,6 +413,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       } catch {
         // refresh hook will handle logout if invalid
       } finally {
+        set({ isBootstrapping: false });
         sessionInitializing = false;
       }
     },
@@ -378,6 +424,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         user: auth.user,
         accessToken: auth.accessToken,
         refreshToken: auth.refreshToken,
+        isBootstrapping: false,
       });
       await get().loadChannels();
       connectWs();
@@ -407,11 +454,14 @@ export const useChatStore = create<ChatState>((set, get) => {
         }
       }
       saveSession(null);
+      saveLastChannelId(null);
       await clearLocalCache();
       set({
         user: null,
         accessToken: null,
         refreshToken: null,
+        isBootstrapping: false,
+        loadingChannelId: null,
         wsStatus: 'disconnected',
         channels: [],
         activeChannelId: null,
@@ -436,23 +486,36 @@ export const useChatStore = create<ChatState>((set, get) => {
         }
         return { channels, onlineUsers: nextOnline };
       });
-      if (!get().activeChannelId && channels.length > 0) {
-        await get().selectChannel(channels[0].id);
+      const currentActive = get().activeChannelId;
+      const validCurrent = currentActive && channels.some((c) => c.id === currentActive) ? currentActive : null;
+      if (validCurrent) {
+        // Ensure messages & members are refreshed for the restored active channel
+        await get().selectChannel(validCurrent);
+      } else if (channels.length > 0) {
+        const saved = loadLastChannelId();
+        const target = saved && channels.some((c) => c.id === saved) ? saved : channels[0].id;
+        await get().selectChannel(target);
       }
     },
 
     selectChannel: async (channelId) => {
+      saveLastChannelId(channelId);
+      const alreadyHasMessages = (get().messagesByChannel[channelId]?.length ?? 0) > 0;
       set((state) => ({
         activeChannelId: channelId,
+        loadingChannelId: alreadyHasMessages ? null : channelId,
         channels: state.channels.map((c) => (c.id === channelId ? { ...c, unreadCount: 0 } : c)),
       }));
 
-      // Instant local cache render
-      const cached = await readCachedMessages(channelId);
-      if (cached.length > 0 && (get().messagesByChannel[channelId]?.length ?? 0) === 0) {
-        set((state) => ({
-          messagesByChannel: { ...state.messagesByChannel, [channelId]: cached },
-        }));
+      // Instant local cache render if not yet in memory
+      if (!alreadyHasMessages) {
+        const cached = await readCachedMessages(channelId);
+        if (cached.length > 0) {
+          set((state) => ({
+            loadingChannelId: state.loadingChannelId === channelId ? null : state.loadingChannelId,
+            messagesByChannel: { ...state.messagesByChannel, [channelId]: cached },
+          }));
+        }
       }
 
       const [page, members] = await Promise.all([
@@ -471,6 +534,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         }
         return {
           onlineUsers: nextOnline,
+          loadingChannelId: state.loadingChannelId === channelId ? null : state.loadingChannelId,
           membersByChannel: { ...state.membersByChannel, [channelId]: members },
           messagesByChannel: {
             ...state.messagesByChannel,
@@ -537,21 +601,78 @@ export const useChatStore = create<ChatState>((set, get) => {
       await api.removeMember(channelId, targetUserId);
       const isSelf = get().user?.id === targetUserId;
       if (isSelf) {
-        await get().loadChannels();
+        await deleteCachedChannelData(channelId);
         const remaining = get().channels.filter((c) => c.id !== channelId);
-        set({
-          channels: remaining,
-          activeChannelId: get().activeChannelId === channelId ? (remaining[0]?.id ?? null) : get().activeChannelId,
+        const nextActive =
+          get().activeChannelId === channelId ? (remaining.find((c) => !c.archived)?.id ?? remaining[0]?.id ?? null) : get().activeChannelId;
+        saveLastChannelId(nextActive);
+        set((state) => {
+          const nextMsgs = { ...state.messagesByChannel };
+          delete nextMsgs[channelId];
+          return {
+            channels: remaining,
+            activeChannelId: nextActive,
+            messagesByChannel: nextMsgs,
+          };
         });
-        const nextId = get().activeChannelId;
-        if (nextId) {
-          await get().selectChannel(nextId);
+        if (nextActive && nextActive !== get().activeChannelId) {
+          await get().selectChannel(nextActive);
+        } else if (nextActive) {
+          await get().selectChannel(nextActive);
         }
       } else {
         const members = await api.listMembers(channelId);
         set((state) => ({
           membersByChannel: { ...state.membersByChannel, [channelId]: members },
         }));
+      }
+    },
+
+    archiveChannel: async (channelId) => {
+      await api.archiveChannel(channelId);
+      set((state) => {
+        const channels = state.channels.map((c) => (c.id === channelId ? { ...c, archived: true } : c));
+        const nextActive =
+          state.activeChannelId === channelId
+            ? (channels.find((c) => !c.archived)?.id ?? null)
+            : state.activeChannelId;
+        saveLastChannelId(nextActive);
+        return { channels, activeChannelId: nextActive };
+      });
+      const nextId = get().activeChannelId;
+      if (nextId) {
+        await get().selectChannel(nextId);
+      }
+    },
+
+    unarchiveChannel: async (channelId) => {
+      await api.unarchiveChannel(channelId);
+      set((state) => ({
+        channels: state.channels.map((c) => (c.id === channelId ? { ...c, archived: false } : c)),
+      }));
+      await get().selectChannel(channelId);
+    },
+
+    deleteDm: async (channelId) => {
+      await api.deleteDm(channelId);
+      await deleteCachedChannelData(channelId);
+      const remaining = get().channels.filter((c) => c.id !== channelId);
+      const nextActive =
+        get().activeChannelId === channelId
+          ? (remaining.find((c) => !c.archived)?.id ?? remaining[0]?.id ?? null)
+          : get().activeChannelId;
+      saveLastChannelId(nextActive);
+      set((state) => {
+        const nextMsgs = { ...state.messagesByChannel };
+        delete nextMsgs[channelId];
+        return {
+          channels: remaining,
+          activeChannelId: nextActive,
+          messagesByChannel: nextMsgs,
+        };
+      });
+      if (nextActive) {
+        await get().selectChannel(nextActive);
       }
     },
 

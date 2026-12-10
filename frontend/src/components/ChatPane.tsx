@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlignLeft,
+  Archive,
+  ArchiveRestore,
   Check,
   Columns2,
   Copy,
@@ -8,6 +10,7 @@ import {
   Lock,
   LogOut,
   MessageSquare,
+  MoreVertical,
   Pencil,
   Phone,
   Plus,
@@ -16,6 +19,7 @@ import {
   UserMinus,
   UserPlus,
   Users,
+  Video,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { ReactionSummary, UserSummary } from '../api/types';
@@ -40,6 +44,7 @@ export function ChatPane({
   const user = useChatStore((s) => s.user);
   const channels = useChatStore((s) => s.channels);
   const activeChannelId = useChatStore((s) => s.activeChannelId);
+  const loadingChannelId = useChatStore((s) => s.loadingChannelId);
   const messagesByChannel = useChatStore((s) => s.messagesByChannel);
   const membersByChannel = useChatStore((s) => s.membersByChannel);
   const hasMoreByChannel = useChatStore((s) => s.hasMoreByChannel);
@@ -51,10 +56,17 @@ export function ChatPane({
   const toggleReaction = useChatStore((s) => s.toggleReaction);
   const addMembers = useChatStore((s) => s.addMembers);
   const removeMember = useChatStore((s) => s.removeMember);
+  const archiveChannel = useChatStore((s) => s.archiveChannel);
+  const unarchiveChannel = useChatStore((s) => s.unarchiveChannel);
+  const deleteDm = useChatStore((s) => s.deleteDm);
   const callStatus = useCallStore((s) => s.status);
   const startCall = useCallStore((s) => s.startCall);
 
   const [showMembers, setShowMembers] = useState(false);
+  const [showChannelMenu, setShowChannelMenu] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<'none' | 'delete-dm' | 'leave-channel'>('none');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showAddMember, setShowAddMember] = useState(false);
   const [addQuery, setAddQuery] = useState('');
   const [addResults, setAddResults] = useState<UserSummary[]>([]);
@@ -212,28 +224,60 @@ export function ChatPane({
 
           <div className="flex items-center gap-1.5">
             {channel.type === 'DM' && dmPeerId && (
-              <button
-                type="button"
-                disabled={!dmPeerOnline || callStatus !== 'idle'}
-                onClick={() =>
-                  void startCall(activeChannelId, {
-                    id: dmPeerId,
-                    username: channel.dmPeer?.username ?? otherDmMember?.username ?? 'user',
-                    displayName: title,
-                  })
-                }
-                title={
-                  callStatus !== 'idle'
-                    ? 'Already in a call'
-                    : dmPeerOnline
-                      ? `Voice call ${title}`
-                      : `${title} is offline`
-                }
-                className="flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-600 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:border-zinc-200/80 disabled:bg-transparent disabled:text-zinc-400 dark:text-emerald-400 dark:disabled:border-white/[0.06] dark:disabled:text-zinc-600"
-              >
-                <Phone className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Call</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={!dmPeerOnline || callStatus !== 'idle'}
+                  onClick={() =>
+                    void startCall(
+                      activeChannelId,
+                      {
+                        id: dmPeerId,
+                        username: channel.dmPeer?.username ?? otherDmMember?.username ?? 'user',
+                        displayName: title,
+                      },
+                      'AUDIO'
+                    )
+                  }
+                  title={
+                    callStatus !== 'idle'
+                      ? 'Already in a call'
+                      : dmPeerOnline
+                        ? `Voice call ${title}`
+                        : `${title} is offline`
+                  }
+                  className="flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-600 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:border-zinc-200/80 disabled:bg-transparent disabled:text-zinc-400 dark:text-emerald-400 dark:disabled:border-white/[0.06] dark:disabled:text-zinc-600"
+                >
+                  <Phone className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Call</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!dmPeerOnline || callStatus !== 'idle'}
+                  onClick={() =>
+                    void startCall(
+                      activeChannelId,
+                      {
+                        id: dmPeerId,
+                        username: channel.dmPeer?.username ?? otherDmMember?.username ?? 'user',
+                        displayName: title,
+                      },
+                      'VIDEO'
+                    )
+                  }
+                  title={
+                    callStatus !== 'idle'
+                      ? 'Already in a call'
+                      : dmPeerOnline
+                        ? `Video call ${title}`
+                        : `${title} is offline`
+                  }
+                  className="flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-600 transition hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:border-zinc-200/80 disabled:bg-transparent disabled:text-zinc-400 dark:text-indigo-300 dark:disabled:border-white/[0.06] dark:disabled:text-zinc-600"
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Video</span>
+                </button>
+              </>
             )}
 
             <button
@@ -262,12 +306,95 @@ export function ChatPane({
               <Users className="h-3.5 w-3.5" />
               <span>{members.length}</span>
             </button>
+
+            {/* Channel / DM More Menu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowChannelMenu((v) => !v)}
+                title="Conversation options"
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-200/80 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-white/[0.07] dark:text-zinc-400 dark:hover:bg-white/[0.05] dark:hover:text-zinc-200"
+              >
+                <MoreVertical className="h-4 w-4" />
+              </button>
+
+              {showChannelMenu && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setShowChannelMenu(false)} />
+                  <div className="absolute right-0 top-full z-40 mt-1.5 w-48 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-xl dark:border-white/[0.1] dark:bg-[#1E2029]">
+                    {channel.type === 'DM' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowChannelMenu(false);
+                            if (channel.archived) {
+                              void unarchiveChannel(activeChannelId);
+                            } else {
+                              void archiveChannel(activeChannelId);
+                            }
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-white/[0.06]"
+                        >
+                          {channel.archived ? (
+                            <>
+                              <ArchiveRestore className="h-3.5 w-3.5 text-indigo-500" />
+                              <span>Unarchive chat</span>
+                            </>
+                          ) : (
+                            <>
+                              <Archive className="h-3.5 w-3.5 text-zinc-400" />
+                              <span>Archive chat</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowChannelMenu(false);
+                            setConfirmAction('delete-dm');
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete chat</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowChannelMenu(false);
+                          setConfirmAction('leave-channel');
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>Leave {channel.type === 'GROUP' ? 'group' : 'channel'}</span>
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </header>
 
         {/* Messages Timeline */}
         <div className="flex-1 overflow-y-auto px-5 py-5">
-          {hasMore ? (
+          {loadingChannelId === activeChannelId && messages.length === 0 ? (
+            <div className="space-y-4 py-2">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="flex items-start gap-3 animate-pulse">
+                  <div className="h-9 w-9 shrink-0 rounded-full bg-zinc-200 dark:bg-white/[0.06]" />
+                  <div className="flex-1 space-y-2 pt-1">
+                    <div className="h-3 w-28 rounded bg-zinc-200 dark:bg-white/[0.06]" />
+                    <div className="h-3 w-2/3 rounded bg-zinc-100 dark:bg-white/[0.04]" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : hasMore ? (
             <div className="mb-4 flex justify-center">
               <button
                 type="button"
@@ -860,7 +987,7 @@ export function ChatPane({
             <div className="border-t border-zinc-200/80 p-3 dark:border-white/[0.06]">
               <button
                 type="button"
-                onClick={() => void removeMember(activeChannelId, user.id)}
+                onClick={() => setConfirmAction('leave-channel')}
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-red-500/25 bg-red-500/8 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-500/15 dark:text-red-400"
               >
                 <LogOut className="h-3.5 w-3.5" />
@@ -869,6 +996,78 @@ export function ChatPane({
             </div>
           )}
         </aside>
+      )}
+
+      {/* Confirmation Modal for Delete DM / Leave Channel */}
+      {confirmAction !== 'none' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          onClick={() => setConfirmAction('none')}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl space-y-4 dark:border-white/[0.08] dark:bg-[#1A1C23]"
+          >
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                {confirmAction === 'delete-dm'
+                  ? `Delete chat with ${title}?`
+                  : `Leave ${channel.type === 'GROUP' ? 'group' : 'channel'} #${title}?`}
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
+                {confirmAction === 'delete-dm'
+                  ? 'This removes the conversation and its history from your view only. The other person keeps their copy.'
+                  : channel.type === 'PRIVATE'
+                    ? 'You will need an invite from an owner or admin to rejoin this private channel.'
+                    : 'You will stop receiving messages from this conversation.'}
+              </p>
+            </div>
+
+            {actionError && (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300">
+                {actionError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => {
+                  setConfirmAction('none');
+                  setActionError(null);
+                }}
+                className="rounded-xl px-3.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-white/[0.06]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={async () => {
+                  const action = confirmAction;
+                  setActionBusy(true);
+                  setActionError(null);
+                  try {
+                    if (action === 'delete-dm') {
+                      await deleteDm(activeChannelId);
+                    } else if (action === 'leave-channel' && user) {
+                      await removeMember(activeChannelId, user.id);
+                    }
+                    setConfirmAction('none');
+                  } catch (err) {
+                    setActionError(err instanceof Error ? err.message : 'Action failed');
+                  } finally {
+                    setActionBusy(false);
+                  }
+                }}
+                className="rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
+              >
+                {actionBusy ? 'Working...' : confirmAction === 'delete-dm' ? 'Delete chat' : 'Leave'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

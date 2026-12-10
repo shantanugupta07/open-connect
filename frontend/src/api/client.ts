@@ -13,13 +13,38 @@ import type {
   WsTicketResponse,
 } from './types';
 
+import { isDesktopApp } from '../rtc/desktopBridge';
+
 export const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const SERVER_URL_KEY = 'open_connect_server_url';
+const ENV_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+
+export function getSavedServerUrl(): string {
+  try {
+    const saved = localStorage.getItem(SERVER_URL_KEY)?.trim().replace(/\/$/, '');
+    if (saved) return saved;
+  } catch {
+    // ignore
+  }
+  if (ENV_API_BASE) return ENV_API_BASE;
+  return isDesktopApp() ? 'http://127.0.0.1:8120' : '';
+}
+
+export function setSavedServerUrl(url: string) {
+  const normalized = url.trim().replace(/\/$/, '');
+  try {
+    if (normalized) localStorage.setItem(SERVER_URL_KEY, normalized);
+    else localStorage.removeItem(SERVER_URL_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 export function getWsBaseUrl(): string {
-  if (API_BASE) {
-    return API_BASE.replace(/^http/, 'ws');
+  const base = getSavedServerUrl();
+  if (base) {
+    return base.replace(/^http/, 'ws');
   }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}`;
@@ -67,7 +92,7 @@ async function refreshAccessToken(): Promise<string | null> {
   }
   refreshPromise = (async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+      const res = await fetch(`${getSavedServerUrl()}/api/v1/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken, deviceInfo: navigator.userAgent.slice(0, 120) }),
@@ -106,7 +131,7 @@ async function request<T>(
     }
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const res = await fetch(`${getSavedServerUrl()}${path}`, { ...options, headers });
 
   if (res.status === 401 && auth && !retried) {
     const newToken = await refreshAccessToken();
@@ -208,6 +233,15 @@ export const api = {
     request<void>(`/api/v1/channels/${channelId}/members/${targetUserId}`, {
       method: 'DELETE',
     }),
+
+  archiveChannel: (channelId: string) =>
+    request<void>(`/api/v1/channels/${channelId}/archive`, { method: 'POST' }),
+
+  unarchiveChannel: (channelId: string) =>
+    request<void>(`/api/v1/channels/${channelId}/unarchive`, { method: 'POST' }),
+
+  deleteDm: (channelId: string) =>
+    request<void>(`/api/v1/channels/${channelId}/dm`, { method: 'DELETE' }),
 
   searchUsers: (q: string) =>
     request<UserSummary[]>(`/api/v1/users/search?q=${encodeURIComponent(q)}`),

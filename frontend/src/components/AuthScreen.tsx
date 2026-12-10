@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { Loader2, MessageSquare, Moon, Sun } from 'lucide-react';
-import { api, ApiError } from '../api/client';
+import { Loader2, MessageSquare, Moon, Server, Sun } from 'lucide-react';
+import { api, ApiError, getSavedServerUrl, setSavedServerUrl } from '../api/client';
+import { isDesktopApp } from '../rtc/desktopBridge';
 import { useChatStore } from '../store/useChatStore';
 import { useThemeStore } from '../store/useThemeStore';
 
@@ -15,6 +16,8 @@ export function AuthScreen() {
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [showServerUrl, setShowServerUrl] = useState(isDesktopApp);
+  const [serverUrl, setServerUrl] = useState(getSavedServerUrl);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -23,6 +26,9 @@ export function AuthScreen() {
     setError(null);
     setLoading(true);
     try {
+      if (showServerUrl || isDesktopApp()) {
+        setSavedServerUrl(serverUrl);
+      }
       const auth =
         mode === 'login'
           ? await api.login({ identifier, password })
@@ -172,6 +178,34 @@ export function AuthScreen() {
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             {mode === 'login' ? 'Sign in' : 'Create account'}
           </button>
+
+          <div className="pt-2 border-t border-zinc-200/70 dark:border-white/[0.06]">
+            <button
+              type="button"
+              onClick={() => setShowServerUrl((v) => !v)}
+              className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300"
+            >
+              <Server className="h-3.5 w-3.5" />
+              <span>{showServerUrl ? 'Hide server URL' : 'Configure server URL'}</span>
+            </button>
+            {showServerUrl && (
+              <div className="mt-2">
+                <input
+                  type="url"
+                  value={serverUrl}
+                  onChange={(e) => {
+                    setServerUrl(e.target.value);
+                    setSavedServerUrl(e.target.value);
+                  }}
+                  placeholder="http://192.168.100.104:8120"
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-indigo-500 dark:border-white/[0.1] dark:bg-[#111216] dark:text-zinc-100"
+                />
+                <p className="mt-1 text-[10px] text-zinc-400">
+                  Leave blank in browser dev mode; set your backend URL in the desktop app.
+                </p>
+              </div>
+            )}
+          </div>
         </form>
       </div>
     </div>

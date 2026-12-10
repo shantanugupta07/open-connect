@@ -1,3 +1,5 @@
+import type { RemoteInputEvent } from './desktopBridge';
+
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
@@ -6,11 +8,18 @@ interface VoiceCallCallbacks {
   onIceCandidate: (candidate: RTCIceCandidateInit) => void;
   onConnected: () => void;
   onDisconnected: () => void;
+  onRemoteStream: (stream: MediaStream | null) => void;
+  onControlInput?: (event: RemoteInputEvent) => void;
 }
 
 class VoiceCallManager {
   private pc: RTCPeerConnection | null = null;
-  private localStream: MediaStream | null = null;
+  private videoSender: RTCRtpSender | null = null;
+  private controlChannel: RTCDataChannel | null = null;
+  private localAudioStream: MediaStream | null = null;
+  private cameraTrack: MediaStreamTrack | null = null;
+  private screenTrack: MediaStreamTrack | null = null;
+  private remoteStream: MediaStream | null = null;
   private remoteAudio: HTMLAudioElement | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
   private remoteDescSet = false;
@@ -19,15 +28,45 @@ class VoiceCallManager {
   private ringTimer: number | null = null;
   private audioCtx: AudioContext | null = null;
 
+  constructor() {
+    if (typeof window !== 'undefined') {
+      const unlock = () => {
+        this.ensureAudioContext();
+        window.removeEventListener('pointerdown', unlock);
+        window.removeEventListener('keydown', unlock);
+      };
+      window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('keydown', unlock, { passive: true });
+    }
+  }
+
+  private ensureAudioContext(): AudioContext | null {
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return null;
+      if (!this.audioCtx) {
+        this.audioCtx = new Ctx();
+      }
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume();
+      }
+      return this.audioCtx;
+    } catch {
+      return null;
+    }
+  }
+
   async acquireMicrophone(): Promise<MediaStream | null> {
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
       throw new Error('Microphone requires HTTPS or localhost');
     }
-    if (this.localStream) {
-      return this.localStream;
+    if (this.localAudioStream) {
+      return this.localAudioStream;
     }
     try {
-      this.localStream = await navigator.mediaDevices.getUserMedia({
+      this.localAudioStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -35,33 +74,134 @@ class VoiceCallManager {
         },
         video: false,
       });
-      return this.localStream;
+      return this.localAudioStream;
     } catch (err) {
       if (err instanceof DOMException && (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError')) {
-        // Desktop PC with no mic plugged in — allow listen-only mode
         return null;
       }
       throw err;
     }
   }
 
-  async createPeerConnection(callbacks: VoiceCallCallbacks): Promise<RTCPeerConnection> {
+  async acquireCamera(): Promise<MediaStreamTrack | null> {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      throw new Error('Camera requires HTTPS or localhost');
+    }
+    if (this.cameraTrack && this.cameraTrack.readyState === 'live') {
+      return this.cameraTrack;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 24, max: 30 },
+        },
+        audio: false,
+      });
+      this.cameraTrack = stream.getVideoTracks()[0] ?? null;
+      return this.cameraTrack;
+    } catch (err) {
+      if (err instanceof DOMException && (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError')) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  async setCameraEnabled(enabled: boolean): Promise<{ active: boolean; previewStream: MediaStream | null }> {
+    if (enabled) {
+      const track = await this.acquireCamera();
+      if (!track) {
+        return { active: false, previewStream: this.getLocalVideoPreviewStream() };
+      }
+      if (!this.screenTrack && this.videoSender) {
+        await this.videoSender.replaceTrack(track);
+      }
+      return { active: true, previewStream: this.getLocalVideoPreviewStream() };
+    } else {
+      if (this.cameraTrack) {
+        this.cameraTrack.stop();
+        this.cameraTrack = null;
+      }
+      if (!this.screenTrack && this.videoSender) {
+        await this.videoSender.replaceTrack(null);
+      }
+      return { active: false, previewStream: this.getLocalVideoPreviewStream() };
+    }
+  }
+
+  async startScreenShare(onBrowserStop: () => void): Promise<MediaStream | null> {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+      throw new Error('Screen sharing is not supported in this browser or requires HTTPS');
+    }
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 15, max: 30 } },
+      audio: false,
+    });
+    const track = stream.getVideoTracks()[0];
+    if (!track) {
+      return null;
+    }
+    try {
+      if ('contentHint' in track) {
+        track.contentHint = 'detail';
+      }
+    } catch {
+      // ignore unsupported contentHint
+    }
+
+    if (this.screenTrack) {
+      this.screenTrack.onended = null;
+      this.screenTrack.stop();
+    }
+    this.screenTrack = track;
+    track.onended = () => {
+      onBrowserStop();
+    };
+
+    if (this.videoSender) {
+      await this.videoSender.replaceTrack(track);
+    }
+    return this.getLocalVideoPreviewStream();
+  }
+
+  async stopScreenShare(): Promise<MediaStream | null> {
+    if (this.screenTrack) {
+      this.screenTrack.onended = null;
+      this.screenTrack.stop();
+      this.screenTrack = null;
+    }
+    const fallbackTrack = this.cameraTrack && this.cameraTrack.readyState === 'live' ? this.cameraTrack : null;
+    if (this.videoSender) {
+      await this.videoSender.replaceTrack(fallbackTrack);
+    }
+    return this.getLocalVideoPreviewStream();
+  }
+
+  getLocalVideoPreviewStream(): MediaStream | null {
+    const active = this.screenTrack ?? this.cameraTrack;
+    if (!active || active.readyState !== 'live') {
+      return null;
+    }
+    return new MediaStream([active]);
+  }
+
+  private initPeerConnection(callbacks: VoiceCallCallbacks): RTCPeerConnection {
     this.closePeerOnly();
-    const stream = await this.acquireMicrophone();
 
     const pc = new RTCPeerConnection(RTC_CONFIG);
     this.pc = pc;
     this.pendingIce = [];
     this.remoteDescSet = false;
+    this.remoteStream = new MediaStream();
 
-    if (stream) {
-      for (const track of stream.getTracks()) {
-        pc.addTrack(track, stream);
+    // Receive peer-created remote-control DataChannel
+    pc.ondatachannel = (ev) => {
+      if (ev.channel.label === 'remote-control') {
+        this.attachControlChannel(ev.channel, callbacks.onControlInput);
       }
-    } else {
-      // No local mic — still negotiate receive-only audio so user can hear the other side
-      pc.addTransceiver('audio', { direction: 'recvonly' });
-    }
+    };
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
@@ -70,14 +210,21 @@ class VoiceCallManager {
     };
 
     pc.ontrack = (ev) => {
-      const [remoteStream] = ev.streams;
-      if (!remoteStream) return;
-      if (!this.remoteAudio) {
-        this.remoteAudio = document.createElement('audio');
-        this.remoteAudio.autoplay = true;
+      if (!this.remoteStream) {
+        this.remoteStream = new MediaStream();
       }
-      this.remoteAudio.srcObject = remoteStream;
-      void this.remoteAudio.play().catch(() => {});
+      if (!this.remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
+        this.remoteStream.addTrack(ev.track);
+      }
+      if (ev.track.kind === 'audio') {
+        if (!this.remoteAudio) {
+          this.remoteAudio = document.createElement('audio');
+          this.remoteAudio.autoplay = true;
+        }
+        this.remoteAudio.srcObject = new MediaStream([ev.track]);
+        void this.remoteAudio.play().catch(() => {});
+      }
+      callbacks.onRemoteStream(new MediaStream(this.remoteStream.getTracks()));
     };
 
     pc.onconnectionstatechange = () => {
@@ -92,20 +239,87 @@ class VoiceCallManager {
   }
 
   async createOffer(callbacks: VoiceCallCallbacks): Promise<RTCSessionDescriptionInit> {
-    const pc = await this.createPeerConnection(callbacks);
+    const audioStream = await this.acquireMicrophone();
+    const pc = this.initPeerConnection(callbacks);
+
+    // Caller allocates audio + sendrecv video transceivers so camera & screen share swap seamlessly via replaceTrack()
+    if (audioStream) {
+      for (const track of audioStream.getTracks()) {
+        pc.addTrack(track, audioStream);
+      }
+    } else {
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+    }
+
+    const initialVideoTrack = this.screenTrack ?? this.cameraTrack;
+    const videoTransceiver = pc.addTransceiver(initialVideoTrack ?? 'video', { direction: 'sendrecv' });
+    this.videoSender = videoTransceiver.sender;
+
+    // Caller creates the P2P remote-control DataChannel
+    const dc = pc.createDataChannel('remote-control', { ordered: true });
+    this.attachControlChannel(dc, callbacks.onControlInput);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     return offer;
+  }
+
+  sendControlInput(event: RemoteInputEvent) {
+    if (this.controlChannel && this.controlChannel.readyState === 'open') {
+      this.controlChannel.send(JSON.stringify(event));
+    }
+  }
+
+  private attachControlChannel(dc: RTCDataChannel, onInput?: (event: RemoteInputEvent) => void) {
+    this.controlChannel = dc;
+    dc.onmessage = (ev) => {
+      if (!onInput || typeof ev.data !== 'string') return;
+      try {
+        const parsed = JSON.parse(ev.data) as RemoteInputEvent;
+        onInput(parsed);
+      } catch {
+        // ignore malformed input frames
+      }
+    };
   }
 
   async handleOffer(
     offer: RTCSessionDescriptionInit,
     callbacks: VoiceCallCallbacks
   ): Promise<RTCSessionDescriptionInit> {
-    const pc = await this.createPeerConnection(callbacks);
+    const audioStream = await this.acquireMicrophone();
+    const pc = this.initPeerConnection(callbacks);
+
+    // Unified Plan: setRemoteDescription FIRST so we reuse the offer's exact audio/video transceivers
     await pc.setRemoteDescription(new RTCSessionDescription(offer));
     this.remoteDescSet = true;
     await this.flushPendingIce();
+
+    const transceivers = pc.getTransceivers();
+    const audioTransceiver = transceivers.find((t) => t.receiver.track?.kind === 'audio');
+    const localAudioTrack = audioStream?.getAudioTracks()[0] ?? null;
+    if (audioTransceiver) {
+      if (localAudioTrack) {
+        audioTransceiver.direction = 'sendrecv';
+        await audioTransceiver.sender.replaceTrack(localAudioTrack);
+      } else {
+        audioTransceiver.direction = 'recvonly';
+      }
+    } else if (audioStream && localAudioTrack) {
+      pc.addTrack(localAudioTrack, audioStream);
+    }
+
+    const videoTransceiver = transceivers.find((t) => t.receiver.track?.kind === 'video');
+    const initialVideoTrack = this.screenTrack ?? this.cameraTrack;
+    if (videoTransceiver) {
+      videoTransceiver.direction = 'sendrecv';
+      this.videoSender = videoTransceiver.sender;
+      if (initialVideoTrack) {
+        await videoTransceiver.sender.replaceTrack(initialVideoTrack);
+      }
+    } else {
+      const vt = pc.addTransceiver(initialVideoTrack ?? 'video', { direction: 'sendrecv' });
+      this.videoSender = vt.sender;
+    }
 
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
@@ -132,40 +346,83 @@ class VoiceCallManager {
   }
 
   setMuted(muted: boolean) {
-    if (!this.localStream) return;
-    for (const track of this.localStream.getAudioTracks()) {
+    if (!this.localAudioStream) return;
+    for (const track of this.localAudioStream.getAudioTracks()) {
       track.enabled = !muted;
     }
   }
 
   startRingtone(kind: 'incoming' | 'outgoing') {
     this.stopRingtone();
-    const playPulse = () => {
-      try {
-        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!Ctx) return;
-        if (!this.audioCtx) this.audioCtx = new Ctx();
-        const ctx = this.audioCtx;
-        if (ctx.state === 'suspended') void ctx.resume();
 
+    const playIncomingPattern = () => {
+      const ctx = this.ensureAudioContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const notes = [
+        { freq: 523.25, offset: 0.0, dur: 0.22 },
+        { freq: 659.25, offset: 0.14, dur: 0.22 },
+        { freq: 783.99, offset: 0.28, dur: 0.24 },
+        { freq: 1046.5, offset: 0.44, dur: 0.45 },
+      ];
+      for (const n of notes) {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = kind === 'incoming' ? 660 : 440;
-        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(n.freq, now + n.offset);
+        gain.gain.setValueAtTime(0.0001, now + n.offset);
+        gain.gain.exponentialRampToValueAtTime(0.22, now + n.offset + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + n.offset + n.dur);
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.38);
-      } catch {
-        // autoplay policy may block before user interaction
+        osc.start(now + n.offset);
+        osc.stop(now + n.offset + n.dur + 0.02);
       }
     };
 
-    playPulse();
-    this.ringTimer = window.setInterval(playPulse, kind === 'incoming' ? 1800 : 2600);
+    const playOutgoingRingback = () => {
+      const ctx = this.ensureAudioContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      for (const freq of [440, 480]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.06, now + 0.04);
+        gain.gain.setValueAtTime(0.06, now + 0.75);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.92);
+      }
+    };
+
+    const play = kind === 'incoming' ? playIncomingPattern : playOutgoingRingback;
+    play();
+    this.ringTimer = window.setInterval(play, kind === 'incoming' ? 2200 : 2800);
+  }
+
+  playCue(kind: 'connected' | 'ended') {
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = kind === 'connected' ? [523.25, 783.99] : [523.25, 392.0];
+    freqs.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.09);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + i * 0.09 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.09 + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.09);
+      osc.stop(now + i * 0.09 + 0.18);
+    });
   }
 
   stopRingtone() {
@@ -178,26 +435,43 @@ class VoiceCallManager {
   cleanup() {
     this.stopRingtone();
     this.closePeerOnly();
-    if (this.localStream) {
-      for (const track of this.localStream.getTracks()) {
+    if (this.localAudioStream) {
+      for (const track of this.localAudioStream.getTracks()) {
         track.stop();
       }
-      this.localStream = null;
+      this.localAudioStream = null;
+    }
+    if (this.cameraTrack) {
+      this.cameraTrack.stop();
+      this.cameraTrack = null;
+    }
+    if (this.screenTrack) {
+      this.screenTrack.onended = null;
+      this.screenTrack.stop();
+      this.screenTrack = null;
     }
     if (this.remoteAudio) {
       this.remoteAudio.srcObject = null;
       this.remoteAudio = null;
     }
+    this.remoteStream = null;
   }
 
   private closePeerOnly() {
+    if (this.controlChannel) {
+      this.controlChannel.onmessage = null;
+      this.controlChannel.close();
+      this.controlChannel = null;
+    }
     if (this.pc) {
       this.pc.onicecandidate = null;
       this.pc.ontrack = null;
+      this.pc.ondatachannel = null;
       this.pc.onconnectionstatechange = null;
       this.pc.close();
       this.pc = null;
     }
+    this.videoSender = null;
     this.pendingIce = [];
     this.remoteDescSet = false;
   }
