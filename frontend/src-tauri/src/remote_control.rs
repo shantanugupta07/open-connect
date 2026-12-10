@@ -40,7 +40,10 @@ pub fn inject_remote_input(event: RemoteInputEvent) -> Result<(), String> {
         *guard = Some(enigo);
     }
     let enigo = guard.as_mut().unwrap();
+    inject_event_direct(enigo, event)
+}
 
+pub fn inject_event_direct(enigo: &mut Enigo, event: RemoteInputEvent) -> Result<(), String> {
     match event {
         RemoteInputEvent::Move { x, y } => {
             move_normalized(enigo, x, y)?;

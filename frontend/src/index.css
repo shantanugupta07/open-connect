@@ -38,6 +38,15 @@
   .dark ::-webkit-scrollbar-thumb:hover {
     background: rgb(255 255 255 / 0.22);
   }
+
+  .dark input:-webkit-autofill,
+  .dark input:-webkit-autofill:hover,
+  .dark input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #f4f4f5;
+    -webkit-box-shadow: 0 0 0 1000px #111216 inset;
+    transition: background-color 5000s ease-in-out 0s;
+    caret-color: #f4f4f5;
+  }
 }
 
 @keyframes typing-bounce {

@@ -33,10 +33,11 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# Tauri / Rust (desktop packaging)
+# Tauri / Rust / Electron (desktop packaging)
 **/src-tauri/target/
 **/src-tauri/gen/
 **/src-tauri/WixTools/
+release-electron/
 
 # IDEs & editors
 .idea/

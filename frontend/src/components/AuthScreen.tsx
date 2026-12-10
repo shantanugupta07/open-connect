@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Loader2, MessageSquare, Moon, Server, Sun } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowBigUpDash, Eye, EyeOff, Loader2, MessageSquare, Moon, Server, Sun } from 'lucide-react';
 import { api, ApiError, getSavedServerUrl, setSavedServerUrl } from '../api/client';
 import { isDesktopApp } from '../rtc/desktopBridge';
 import { useChatStore } from '../store/useChatStore';
@@ -16,10 +16,28 @@ export function AuthScreen() {
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [showServerUrl, setShowServerUrl] = useState(isDesktopApp);
   const [serverUrl, setServerUrl] = useState(getSavedServerUrl);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const syncCapsLock = (e: KeyboardEvent | MouseEvent) => {
+      if (typeof e.getModifierState === 'function') {
+        setCapsLockOn(e.getModifierState('CapsLock'));
+      }
+    };
+    window.addEventListener('keydown', syncCapsLock);
+    window.addEventListener('keyup', syncCapsLock);
+    window.addEventListener('mousedown', syncCapsLock);
+    return () => {
+      window.removeEventListener('keydown', syncCapsLock);
+      window.removeEventListener('keyup', syncCapsLock);
+      window.removeEventListener('mousedown', syncCapsLock);
+    };
+  }, []);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -152,16 +170,42 @@ export function AuthScreen() {
           )}
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">Password</label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 8 characters"
-              className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-white/[0.1] dark:bg-[#111216] dark:text-zinc-100 dark:placeholder:text-zinc-600"
-            />
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Password</label>
+              <span
+                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide transition ${
+                  capsLockOn
+                    ? 'border-amber-500/35 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                    : 'border-zinc-200/80 bg-zinc-100 text-zinc-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-400'
+                }`}
+              >
+                <ArrowBigUpDash className="h-3 w-3" />
+                {capsLockOn ? 'Caps Lock: ON' : 'Caps Lock: OFF'}
+              </span>
+            </div>
+            <div className="flex items-center rounded-xl border border-zinc-300 bg-white pr-2 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-white/[0.1] dark:bg-[#111216]">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => setCapsLockOn(e.getModifierState('CapsLock'))}
+                onKeyUp={(e) => setCapsLockOn(e.getModifierState('CapsLock'))}
+                onClick={(e) => setCapsLockOn(e.getModifierState('CapsLock'))}
+                placeholder="Minimum 8 characters"
+                className="w-full bg-transparent px-3.5 py-2.5 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-600"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                title={showPassword ? 'Hide password' : 'Show password'}
+                className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           {error && (

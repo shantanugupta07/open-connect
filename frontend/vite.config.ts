@@ -17,8 +17,8 @@ export default defineConfig(({ mode }) => ({
     https:
       hasCerts && mode !== 'tauri'
         ? {
-            key: readFileSync(keyPath),
-            cert: readFileSync(certPath),
+            key: readFileSync(keyPath, 'utf-8'),
+            cert: readFileSync(certPath, 'utf-8'),
           }
         : undefined,
     proxy: {

@@ -8,17 +8,38 @@ interface TauriInternals {
   invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 }
 
+interface ElectronBridge {
+  setControlArmed: (armed: boolean) => Promise<void>;
+  injectRemoteInput: (event: RemoteInputEvent) => void;
+  onPanicStop: (handler: () => void) => () => void;
+}
+
 function getTauriInternals(): TauriInternals | null {
   if (typeof window === 'undefined') return null;
   const w = window as unknown as { __TAURI_INTERNALS__?: TauriInternals };
   return w.__TAURI_INTERNALS__ ?? null;
 }
 
+function getElectronBridge(): ElectronBridge | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as { __OPEN_CONNECT_ELECTRON__?: ElectronBridge };
+  return w.__OPEN_CONNECT_ELECTRON__ ?? null;
+}
+
 export function isDesktopApp(): boolean {
-  return getTauriInternals() !== null;
+  return getElectronBridge() !== null || getTauriInternals() !== null;
 }
 
 export async function setNativeControlArmed(armed: boolean): Promise<void> {
+  const electron = getElectronBridge();
+  if (electron) {
+    try {
+      await electron.setControlArmed(armed);
+    } catch (err) {
+      console.warn('[DesktopBridge] Electron setControlArmed failed', err);
+    }
+    return;
+  }
   const tauri = getTauriInternals();
   if (!tauri) return;
   try {
@@ -29,6 +50,11 @@ export async function setNativeControlArmed(armed: boolean): Promise<void> {
 }
 
 export function injectNativeRemoteInput(event: RemoteInputEvent): void {
+  const electron = getElectronBridge();
+  if (electron) {
+    electron.injectRemoteInput(event);
+    return;
+  }
   const tauri = getTauriInternals();
   if (!tauri) return;
   void tauri.invoke('inject_remote_input', { event }).catch(() => {
@@ -40,5 +66,10 @@ export function onNativePanicStop(handler: () => void): () => void {
   if (typeof window === 'undefined') return () => {};
   const listener = () => handler();
   window.addEventListener('openconnect:panic-stop', listener);
-  return () => window.removeEventListener('openconnect:panic-stop', listener);
+  const electron = getElectronBridge();
+  const unsubElectron = electron ? electron.onPanicStop(handler) : null;
+  return () => {
+    window.removeEventListener('openconnect:panic-stop', listener);
+    unsubElectron?.();
+  };
 }

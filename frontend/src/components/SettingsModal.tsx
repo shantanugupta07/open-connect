@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  ArrowBigUpDash,
   Check,
   CheckCircle2,
   Eye,
@@ -37,6 +38,7 @@ export function SettingsModal({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -57,9 +59,23 @@ export function SettingsModal({
     if (!open) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose();
+      if (typeof e.getModifierState === 'function') {
+        setCapsLockOn(e.getModifierState('CapsLock'));
+      }
+    }
+    function onPointerOrKeyUp(e: KeyboardEvent | MouseEvent) {
+      if (typeof e.getModifierState === 'function') {
+        setCapsLockOn(e.getModifierState('CapsLock'));
+      }
     }
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onPointerOrKeyUp);
+    window.addEventListener('mousedown', onPointerOrKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onPointerOrKeyUp);
+      window.removeEventListener('mousedown', onPointerOrKeyUp);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -270,11 +286,23 @@ export function SettingsModal({
           </div>
         ) : (
           <form onSubmit={handlePasswordSubmit} className="space-y-4 p-5">
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Change Password</h3>
-              <p className="mt-0.5 text-[11px] text-zinc-500">
-                Changing your password signs out all other logged-in devices.
-              </p>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Change Password</h3>
+                <p className="mt-0.5 text-[11px] text-zinc-500">
+                  Changing your password signs out all other logged-in devices.
+                </p>
+              </div>
+              <span
+                className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide transition ${
+                  capsLockOn
+                    ? 'border-amber-500/35 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                    : 'border-zinc-200/80 bg-zinc-100 text-zinc-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-400'
+                }`}
+              >
+                <ArrowBigUpDash className="h-3 w-3" />
+                {capsLockOn ? 'Caps: ON' : 'Caps: OFF'}
+              </span>
             </div>
 
             <div>

@@ -1,4 +1,4 @@
-mod remote_control;
+pub mod remote_control;
 
 use tauri::Manager;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
