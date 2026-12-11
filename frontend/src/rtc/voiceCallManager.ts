@@ -14,11 +14,14 @@ interface VoiceCallCallbacks {
 
 class VoiceCallManager {
   private pc: RTCPeerConnection | null = null;
+  private audioSender: RTCRtpSender | null = null;
   private videoSender: RTCRtpSender | null = null;
   private controlChannel: RTCDataChannel | null = null;
   private localAudioStream: MediaStream | null = null;
   private cameraTrack: MediaStreamTrack | null = null;
   private screenTrack: MediaStreamTrack | null = null;
+  private screenAudioTrack: MediaStreamTrack | null = null;
+  private mixCtx: AudioContext | null = null;
   private remoteStream: MediaStream | null = null;
   private remoteAudio: HTMLAudioElement | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
@@ -93,9 +96,9 @@ class VoiceCallManager {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          frameRate: { ideal: 24, max: 30 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          frameRate: { ideal: 30, max: 30 },
         },
         audio: false,
       });
@@ -117,6 +120,7 @@ class VoiceCallManager {
       }
       if (!this.screenTrack && this.videoSender) {
         await this.videoSender.replaceTrack(track);
+        await this.applyVideoEncodingQuality('camera');
       }
       return { active: true, previewStream: this.getLocalVideoPreviewStream() };
     } else {
@@ -131,17 +135,127 @@ class VoiceCallManager {
     }
   }
 
-  async startScreenShare(onBrowserStop: () => void): Promise<MediaStream | null> {
+  private async acquireLinuxMonitorAudioFallback(): Promise<MediaStreamTrack | null> {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+      return null;
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const monitors = devices.filter(
+        (d) => d.kind === 'audioinput' && /monitor of|loopback|stereo mix/i.test(d.label)
+      );
+      if (monitors.length === 0) return null;
+      // Prefer a real output monitor if available, otherwise fall back to Monitor of Dummy Output
+      const preferred = monitors.find((d) => !/dummy/i.test(d.label)) ?? monitors[0];
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: { exact: preferred.deviceId },
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+        video: false,
+      });
+      return stream.getAudioTracks()[0] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private closeAudioMixer() {
+    if (this.mixCtx) {
+      void this.mixCtx.close().catch(() => {});
+      this.mixCtx = null;
+    }
+  }
+
+  private async rebuildOutgoingAudioTrack(): Promise<void> {
+    this.closeAudioMixer();
+    if (!this.audioSender) return;
+
+    const micTrack = this.localAudioStream?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
+    const sysTrack =
+      this.screenAudioTrack && this.screenAudioTrack.readyState === 'live' ? this.screenAudioTrack : null;
+
+    if (micTrack && sysTrack) {
+      try {
+        const Ctx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new Ctx();
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
+        }
+        const dest = ctx.createMediaStreamDestination();
+        const micSource = ctx.createMediaStreamSource(new MediaStream([micTrack]));
+        const sysSource = ctx.createMediaStreamSource(new MediaStream([sysTrack]));
+        micSource.connect(dest);
+        sysSource.connect(dest);
+        this.mixCtx = ctx;
+        const mixedTrack = dest.stream.getAudioTracks()[0] ?? null;
+        await this.audioSender.replaceTrack(mixedTrack);
+        return;
+      } catch {
+        this.closeAudioMixer();
+        // Fall through to single-track send if Web Audio mixing fails
+      }
+    }
+
+    await this.audioSender.replaceTrack(sysTrack ?? micTrack ?? null);
+  }
+
+  private async applyVideoEncodingQuality(mode: 'camera' | 'screen'): Promise<void> {
+    if (!this.videoSender) return;
+    try {
+      const params = this.videoSender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      // 4.5 Mbps for sharp 1080p screen text; 2.5 Mbps for 1080p webcam
+      params.encodings[0].maxBitrate = mode === 'screen' ? 4_500_000 : 2_500_000;
+      params.encodings[0].maxFramerate = 30;
+      params.degradationPreference = mode === 'screen' ? 'maintain-resolution' : 'balanced';
+      await this.videoSender.setParameters(params);
+    } catch {
+      // ignore if browser doesn't support modifying encoding params yet
+    }
+  }
+
+  async startScreenShare(
+    onBrowserStop: () => void
+  ): Promise<{ previewStream: MediaStream | null; hasSystemAudio: boolean }> {
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
       throw new Error('Screen sharing is not supported in this browser or requires HTTPS');
     }
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: 15, max: 30 } },
-      audio: false,
-    });
+    const videoConstraints: MediaTrackConstraints = {
+      width: { ideal: 1920, max: 1920 },
+      height: { ideal: 1080, max: 1080 },
+      frameRate: { ideal: 30, max: 30 },
+    };
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: videoConstraints,
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+    } catch (err) {
+      // If user explicitly cancelled, rethrow; otherwise retry without audio constraint
+      if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+        throw err;
+      }
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: videoConstraints,
+        audio: false,
+      });
+    }
+
     const track = stream.getVideoTracks()[0];
     if (!track) {
-      return null;
+      return { previewStream: null, hasSystemAudio: false };
     }
     try {
       if ('contentHint' in track) {
@@ -155,15 +269,36 @@ class VoiceCallManager {
       this.screenTrack.onended = null;
       this.screenTrack.stop();
     }
+    if (this.screenAudioTrack) {
+      this.screenAudioTrack.stop();
+      this.screenAudioTrack = null;
+    }
+
     this.screenTrack = track;
     track.onended = () => {
       onBrowserStop();
     };
 
+    // Prefer getDisplayMedia system audio track; fall back to PulseAudio/PipeWire Monitor sink on Linux
+    let sysAudio: MediaStreamTrack | null = stream.getAudioTracks()[0] ?? null;
+    if (!sysAudio) {
+      sysAudio = await this.acquireLinuxMonitorAudioFallback();
+    }
+    this.screenAudioTrack = sysAudio;
+    if (this.screenAudioTrack) {
+      this.screenAudioTrack.enabled = true;
+    }
+
     if (this.videoSender) {
       await this.videoSender.replaceTrack(track);
+      await this.applyVideoEncodingQuality('screen');
     }
-    return this.getLocalVideoPreviewStream();
+    await this.rebuildOutgoingAudioTrack();
+
+    return {
+      previewStream: this.getLocalVideoPreviewStream(),
+      hasSystemAudio: this.screenAudioTrack !== null,
+    };
   }
 
   async stopScreenShare(): Promise<MediaStream | null> {
@@ -172,11 +307,26 @@ class VoiceCallManager {
       this.screenTrack.stop();
       this.screenTrack = null;
     }
+    if (this.screenAudioTrack) {
+      this.screenAudioTrack.stop();
+      this.screenAudioTrack = null;
+    }
+    await this.rebuildOutgoingAudioTrack();
+
     const fallbackTrack = this.cameraTrack && this.cameraTrack.readyState === 'live' ? this.cameraTrack : null;
     if (this.videoSender) {
       await this.videoSender.replaceTrack(fallbackTrack);
+      if (fallbackTrack) {
+        await this.applyVideoEncodingQuality('camera');
+      }
     }
     return this.getLocalVideoPreviewStream();
+  }
+
+  setSystemAudioMuted(muted: boolean) {
+    if (this.screenAudioTrack) {
+      this.screenAudioTrack.enabled = !muted;
+    }
   }
 
   getLocalVideoPreviewStream(): MediaStream | null {
@@ -242,18 +392,23 @@ class VoiceCallManager {
     const audioStream = await this.acquireMicrophone();
     const pc = this.initPeerConnection(callbacks);
 
-    // Caller allocates audio + sendrecv video transceivers so camera & screen share swap seamlessly via replaceTrack()
-    if (audioStream) {
-      for (const track of audioStream.getTracks()) {
-        pc.addTrack(track, audioStream);
-      }
-    } else {
-      pc.addTransceiver('audio', { direction: 'recvonly' });
+    // Always allocate a sendrecv audio transceiver so system audio can be injected via replaceTrack() even without a mic
+    const initialAudioTrack = audioStream?.getAudioTracks()[0] ?? null;
+    const audioTransceiver = pc.addTransceiver(initialAudioTrack ?? 'audio', {
+      direction: 'sendrecv',
+      streams: audioStream ? [audioStream] : [],
+    });
+    this.audioSender = audioTransceiver.sender;
+    if (this.screenAudioTrack) {
+      await this.rebuildOutgoingAudioTrack();
     }
 
     const initialVideoTrack = this.screenTrack ?? this.cameraTrack;
     const videoTransceiver = pc.addTransceiver(initialVideoTrack ?? 'video', { direction: 'sendrecv' });
     this.videoSender = videoTransceiver.sender;
+    if (initialVideoTrack) {
+      await this.applyVideoEncodingQuality(this.screenTrack ? 'screen' : 'camera');
+    }
 
     // Caller creates the P2P remote-control DataChannel
     const dc = pc.createDataChannel('remote-control', { ordered: true });
@@ -298,14 +453,17 @@ class VoiceCallManager {
     const audioTransceiver = transceivers.find((t) => t.receiver.track?.kind === 'audio');
     const localAudioTrack = audioStream?.getAudioTracks()[0] ?? null;
     if (audioTransceiver) {
+      audioTransceiver.direction = 'sendrecv';
+      this.audioSender = audioTransceiver.sender;
       if (localAudioTrack) {
-        audioTransceiver.direction = 'sendrecv';
         await audioTransceiver.sender.replaceTrack(localAudioTrack);
-      } else {
-        audioTransceiver.direction = 'recvonly';
       }
-    } else if (audioStream && localAudioTrack) {
-      pc.addTrack(localAudioTrack, audioStream);
+    } else {
+      const at = pc.addTransceiver(localAudioTrack ?? 'audio', { direction: 'sendrecv' });
+      this.audioSender = at.sender;
+    }
+    if (this.screenAudioTrack) {
+      await this.rebuildOutgoingAudioTrack();
     }
 
     const videoTransceiver = transceivers.find((t) => t.receiver.track?.kind === 'video');
@@ -315,10 +473,14 @@ class VoiceCallManager {
       this.videoSender = videoTransceiver.sender;
       if (initialVideoTrack) {
         await videoTransceiver.sender.replaceTrack(initialVideoTrack);
+        await this.applyVideoEncodingQuality(this.screenTrack ? 'screen' : 'camera');
       }
     } else {
       const vt = pc.addTransceiver(initialVideoTrack ?? 'video', { direction: 'sendrecv' });
       this.videoSender = vt.sender;
+      if (initialVideoTrack) {
+        await this.applyVideoEncodingQuality(this.screenTrack ? 'screen' : 'camera');
+      }
     }
 
     const answer = await pc.createAnswer();
@@ -434,6 +596,7 @@ class VoiceCallManager {
 
   cleanup() {
     this.stopRingtone();
+    this.closeAudioMixer();
     this.closePeerOnly();
     if (this.localAudioStream) {
       for (const track of this.localAudioStream.getTracks()) {
@@ -450,6 +613,10 @@ class VoiceCallManager {
       this.screenTrack.stop();
       this.screenTrack = null;
     }
+    if (this.screenAudioTrack) {
+      this.screenAudioTrack.stop();
+      this.screenAudioTrack = null;
+    }
     if (this.remoteAudio) {
       this.remoteAudio.srcObject = null;
       this.remoteAudio = null;
@@ -458,6 +625,8 @@ class VoiceCallManager {
   }
 
   private closePeerOnly() {
+    this.audioSender = null;
+    this.videoSender = null;
     if (this.controlChannel) {
       this.controlChannel.onmessage = null;
       this.controlChannel.close();

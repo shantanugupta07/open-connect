@@ -11,6 +11,7 @@ import com.openconnect.backend.message.MessageDtos.MessageResponse;
 import com.openconnect.backend.message.MessageDtos.ReactionUpdateResult;
 import com.openconnect.backend.message.MessageService;
 import com.openconnect.backend.realtime.InMemoryCallRegistry.ActiveCall;
+import com.openconnect.backend.realtime.InMemoryP2pTransferRegistry.P2pTransfer;
 import com.openconnect.backend.realtime.WsProtocol.CallAcceptedEvent;
 import com.openconnect.backend.realtime.WsProtocol.CallAnswerEvent;
 import com.openconnect.backend.realtime.WsProtocol.CallControlGrantEvent;
@@ -29,6 +30,14 @@ import com.openconnect.backend.realtime.WsProtocol.MsgAckEvent;
 import com.openconnect.backend.realtime.WsProtocol.MsgDeletedEvent;
 import com.openconnect.backend.realtime.WsProtocol.MsgNewEvent;
 import com.openconnect.backend.realtime.WsProtocol.MsgUpdatedEvent;
+import com.openconnect.backend.realtime.WsProtocol.P2pAcceptedEvent;
+import com.openconnect.backend.realtime.WsProtocol.P2pEndedEvent;
+import com.openconnect.backend.realtime.WsProtocol.P2pHandledEvent;
+import com.openconnect.backend.realtime.WsProtocol.P2pIceEvent;
+import com.openconnect.backend.realtime.WsProtocol.P2pIncomingEvent;
+import com.openconnect.backend.realtime.WsProtocol.P2pPendingEvent;
+import com.openconnect.backend.realtime.WsProtocol.P2pSdpAnswerEvent;
+import com.openconnect.backend.realtime.WsProtocol.P2pSdpOfferEvent;
 import com.openconnect.backend.realtime.WsProtocol.PongEvent;
 import com.openconnect.backend.realtime.WsProtocol.PresenceUpdateEvent;
 import com.openconnect.backend.realtime.WsProtocol.ReactionUpdatedEvent;
@@ -55,6 +64,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     private final InMemorySessionRegistry sessionRegistry;
     private final InMemoryCallRegistry callRegistry;
+    private final InMemoryP2pTransferRegistry p2pRegistry;
     private final MessageService messageService;
     private final ChannelService channelService;
     private final ChannelRepository channelRepository;
@@ -64,6 +74,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     public ChatWebSocketHandler(
             InMemorySessionRegistry sessionRegistry,
             InMemoryCallRegistry callRegistry,
+            InMemoryP2pTransferRegistry p2pRegistry,
             MessageService messageService,
             ChannelService channelService,
             ChannelRepository channelRepository,
@@ -72,6 +83,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     ) {
         this.sessionRegistry = sessionRegistry;
         this.callRegistry = callRegistry;
+        this.p2pRegistry = p2pRegistry;
         this.messageService = messageService;
         this.channelService = channelService;
         this.channelRepository = channelRepository;
@@ -123,6 +135,15 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 case "call.control.request" -> handleCallControl(userId, root, "request");
                 case "call.control.grant" -> handleCallControl(userId, root, "grant");
                 case "call.control.revoke" -> handleCallControl(userId, root, "revoke");
+                // 1-on-1 DM Direct P2P File Transfer signaling
+                case "p2p.offer" -> handleP2pOffer(session, userId, root);
+                case "p2p.accept" -> handleP2pAccept(session, userId, root);
+                case "p2p.reject" -> handleP2pTerminate(userId, root, "REJECTED");
+                case "p2p.cancel" -> handleP2pTerminate(userId, root, "CANCELLED");
+                case "p2p.complete" -> handleP2pTerminate(userId, root, "COMPLETED");
+                case "p2p.sdp.offer" -> handleP2pRelay(userId, root, "offer");
+                case "p2p.sdp.answer" -> handleP2pRelay(userId, root, "answer");
+                case "p2p.ice" -> handleP2pRelay(userId, root, "ice");
                 default -> sessionRegistry.sendToSession(
                         session, ErrorEvent.of("UNKNOWN_EVENT", "Unsupported event type: " + type, clientMsgId));
             }
@@ -140,6 +161,12 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         if (userId == null) {
             return;
         }
+        // Cancel any active P2P file transfers bound to this disconnected tab/session
+        for (P2pTransfer transfer : p2pRegistry.endTransfersForSession(session.getId())) {
+            UUID other = transfer.otherParty(userId);
+            sessionRegistry.sendToUser(other, P2pEndedEvent.of(transfer.getTransferId(), "PEER_DISCONNECTED"));
+        }
+
         boolean wentOffline = sessionRegistry.unregister(userId, session);
         if (wentOffline) {
             // End any active voice call immediately since WebRTC media cannot survive a page reload
@@ -338,6 +365,117 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             case "revoke" -> {
                 String reason = textOrNull(root, "reason");
                 sessionRegistry.sendToUser(recipient, CallControlRevokeEvent.of(callId, reason != null ? reason : "REVOKED"));
+            }
+            default -> {}
+        }
+    }
+
+    private void handleP2pOffer(WebSocketSession session, UUID senderId, JsonNode root) {
+        UUID channelId = requireUuid(root, "channelId");
+        UUID transferId = uuidOrNull(root, "transferId");
+        String fileName = textOrNull(root, "fileName");
+        long fileSize = root.path("fileSize").asLong(0L);
+        String mimeType = textOrNull(root, "mimeType");
+        if (fileName == null || fileName.isBlank() || fileSize <= 0) {
+            throw ApiException.badRequest("INVALID_P2P_FILE", "fileName and positive fileSize are required");
+        }
+
+        channelService.requireMember(channelId, senderId);
+        Channel channel = channelRepository.findById(channelId)
+                .orElseThrow(() -> ApiException.notFound("CHANNEL_NOT_FOUND", "Channel not found"));
+        if (channel.getType() != ChannelType.DM) {
+            throw ApiException.badRequest("DM_ONLY", "Direct P2P file transfer is supported in Direct Messages only");
+        }
+
+        UUID receiverId = channelService.getMemberUserIds(channelId).stream()
+                .filter(id -> !id.equals(senderId))
+                .findFirst()
+                .orElseThrow(() -> ApiException.badRequest("NO_PEER", "No recipient found in DM"));
+
+        UUID effectiveId = transferId != null ? transferId : UUID.randomUUID();
+        if (!sessionRegistry.isOnline(receiverId)) {
+            sessionRegistry.sendToSession(session, P2pEndedEvent.of(effectiveId, "OFFLINE"));
+            return;
+        }
+
+        P2pTransfer transfer = p2pRegistry.createTransfer(
+                effectiveId,
+                channelId,
+                senderId,
+                receiverId,
+                session.getId(),
+                fileName,
+                fileSize,
+                mimeType != null ? mimeType : "application/octet-stream"
+        );
+
+        User sender = userRepository.findById(senderId)
+                .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "Sender not found"));
+        User receiver = userRepository.findById(receiverId)
+                .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "Receiver not found"));
+
+        CallPeerInfo senderInfo = new CallPeerInfo(sender.getId(), sender.getUsername(), sender.getDisplayName());
+        CallPeerInfo receiverInfo = new CallPeerInfo(receiver.getId(), receiver.getUsername(), receiver.getDisplayName());
+
+        sessionRegistry.sendToSession(
+                session,
+                P2pPendingEvent.of(transfer.getTransferId(), channelId, receiverInfo, transfer.getFileName(), transfer.getFileSize(), transfer.getMimeType())
+        );
+        sessionRegistry.sendToUser(
+                receiverId,
+                P2pIncomingEvent.of(transfer.getTransferId(), channelId, senderInfo, transfer.getFileName(), transfer.getFileSize(), transfer.getMimeType())
+        );
+    }
+
+    private void handleP2pAccept(WebSocketSession session, UUID receiverId, JsonNode root) {
+        UUID transferId = requireUuid(root, "transferId");
+        Optional<P2pTransfer> accepted = p2pRegistry.acceptTransfer(transferId, receiverId, session.getId());
+        if (accepted.isEmpty()) {
+            sessionRegistry.sendToSession(session, P2pEndedEvent.of(transferId, "EXPIRED"));
+            return;
+        }
+        P2pTransfer transfer = accepted.get();
+        sessionRegistry.sendToUser(transfer.getSenderId(), P2pAcceptedEvent.of(transfer.getTransferId()));
+        sessionRegistry.sendToUserExceptSession(receiverId, session.getId(), P2pHandledEvent.of(transfer.getTransferId()));
+    }
+
+    private void handleP2pTerminate(UUID userId, JsonNode root, String reason) {
+        UUID transferId = requireUuid(root, "transferId");
+        p2pRegistry.endTransfer(transferId, userId).ifPresent(transfer -> {
+            UUID other = transfer.otherParty(userId);
+            P2pEndedEvent event = P2pEndedEvent.of(transfer.getTransferId(), reason);
+            sessionRegistry.sendToUser(other, event);
+            if (!"COMPLETED".equals(reason)) {
+                sessionRegistry.sendToUser(userId, event);
+            }
+        });
+    }
+
+    private void handleP2pRelay(UUID senderId, JsonNode root, String kind) {
+        UUID transferId = requireUuid(root, "transferId");
+        P2pTransfer transfer = p2pRegistry.getTransfer(transferId).orElse(null);
+        if (transfer == null || !transfer.involves(senderId)) {
+            return;
+        }
+        UUID recipient = transfer.otherParty(senderId);
+        switch (kind) {
+            case "offer" -> {
+                JsonNode sdp = root.get("sdp");
+                if (sdp != null && !sdp.isNull()) {
+                    sessionRegistry.sendToUser(recipient, P2pSdpOfferEvent.of(transferId, sdp));
+                }
+            }
+            case "answer" -> {
+                JsonNode sdp = root.get("sdp");
+                if (sdp != null && !sdp.isNull()) {
+                    sessionRegistry.sendToUser(recipient, P2pSdpAnswerEvent.of(transferId, sdp));
+                }
+            }
+            case "ice" -> {
+                JsonNode candidate = root.get("candidate");
+                if (candidate != null && !candidate.isNull()) {
+                    sessionRegistry.sendToUser(recipient, P2pIceEvent.of(transferId, candidate));
+                }
             }
             default -> {}
         }

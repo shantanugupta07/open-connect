@@ -2,11 +2,13 @@ const {
   app,
   BrowserWindow,
   desktopCapturer,
+  dialog,
   globalShortcut,
   ipcMain,
   net,
   protocol,
   session,
+  shell,
 } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -30,6 +32,19 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow = null;
 let helperProcess = null;
 let controlArmed = false;
+const openP2pStreams = new Map(); // transferId -> { filePath, stream }
+
+function closeAllP2pStreams() {
+  for (const [id, entry] of openP2pStreams.entries()) {
+    openP2pStreams.delete(id);
+    try {
+      entry.stream.destroy();
+      if (fs.existsSync(entry.filePath)) fs.unlinkSync(entry.filePath);
+    } catch {
+      // ignore
+    }
+  }
+}
 
 function resolveHelperPath() {
   const binaryName =
@@ -103,6 +118,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      backgroundThrottling: false,
     },
   });
 
@@ -168,7 +184,12 @@ app.whenReady().then(() => {
         });
         const primary = sources[0];
         if (primary) {
-          callback({ video: primary });
+          // Electron's 'loopback' display audio is Windows-only; Linux uses PulseAudio/PipeWire Monitor sink fallback
+          if (process.platform === 'win32') {
+            callback({ video: primary, audio: 'loopback' });
+          } else {
+            callback({ video: primary });
+          }
         } else {
           callback({});
         }
@@ -200,6 +221,62 @@ app.whenReady().then(() => {
     }
   });
 
+  // IPC: Direct-to-disk P2P file streaming (zero RAM buffering for multi-GB files)
+  ipcMain.handle('openconnect:p2p-file-open', async (_event, { transferId, fileName }) => {
+    const safeName = path.basename(fileName || 'download.bin').replace(/[<>:"/\\|?*\0]/g, '_');
+    const defaultPath = path.join(app.getPath('downloads'), safeName);
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save P2P File',
+      defaultPath,
+    });
+    if (result.canceled || !result.filePath) {
+      return null;
+    }
+    const stream = fs.createWriteStream(result.filePath);
+    openP2pStreams.set(transferId, { filePath: result.filePath, stream });
+    return result.filePath;
+  });
+
+  ipcMain.handle('openconnect:p2p-file-write', (_event, { transferId, chunk }) => {
+    const entry = openP2pStreams.get(transferId);
+    if (!entry) return false;
+    const buf = Buffer.from(chunk);
+    const ok = entry.stream.write(buf);
+    if (ok) return true;
+    return new Promise((resolve) => {
+      entry.stream.once('drain', () => resolve(true));
+      entry.stream.once('error', () => resolve(false));
+    });
+  });
+
+  ipcMain.handle('openconnect:p2p-file-finish', (_event, { transferId }) => {
+    const entry = openP2pStreams.get(transferId);
+    if (!entry) return null;
+    openP2pStreams.delete(transferId);
+    return new Promise((resolve, reject) => {
+      entry.stream.end(() => resolve(entry.filePath));
+      entry.stream.once('error', reject);
+    });
+  });
+
+  ipcMain.handle('openconnect:p2p-file-abort', (_event, { transferId }) => {
+    const entry = openP2pStreams.get(transferId);
+    if (!entry) return;
+    openP2pStreams.delete(transferId);
+    try {
+      entry.stream.destroy();
+      if (fs.existsSync(entry.filePath)) fs.unlinkSync(entry.filePath);
+    } catch {
+      // ignore
+    }
+  });
+
+  ipcMain.handle('openconnect:p2p-reveal-file', (_event, { filePath }) => {
+    if (filePath && fs.existsSync(filePath)) {
+      shell.showItemInFolder(filePath);
+    }
+  });
+
   // Global panic kill-switch: Ctrl+Shift+Escape immediately kills helper & notifies UI
   globalShortcut.register('CommandOrControl+Shift+Escape', () => {
     stopHelper();
@@ -219,6 +296,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   stopHelper();
+  closeAllP2pStreams();
 });
 
 app.on('will-quit', () => {

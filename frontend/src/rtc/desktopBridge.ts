@@ -12,6 +12,30 @@ interface ElectronBridge {
   setControlArmed: (armed: boolean) => Promise<void>;
   injectRemoteInput: (event: RemoteInputEvent) => void;
   onPanicStop: (handler: () => void) => () => void;
+  p2pFileOpen?: (transferId: string, fileName: string) => Promise<string | null>;
+  p2pFileWrite?: (transferId: string, chunk: Uint8Array) => Promise<boolean>;
+  p2pFileFinish?: (transferId: string) => Promise<string | null>;
+  p2pFileAbort?: (transferId: string) => Promise<void>;
+  p2pRevealFile?: (filePath: string) => Promise<void>;
+}
+
+export interface P2pDiskWriter {
+  kind: 'electron' | 'tauri' | 'fs-access';
+  savedPath: string | null;
+  write: (chunk: ArrayBuffer) => Promise<void>;
+  finish: () => Promise<string | null>;
+  abort: () => Promise<void>;
+}
+
+interface FsWritable {
+  write: (data: ArrayBuffer) => Promise<void>;
+  close: () => Promise<void>;
+  abort: () => Promise<void>;
+}
+
+interface FsFileHandle {
+  name: string;
+  createWritable: () => Promise<FsWritable>;
 }
 
 function getTauriInternals(): TauriInternals | null {
@@ -72,4 +96,94 @@ export function onNativePanicStop(handler: () => void): () => void {
     window.removeEventListener('openconnect:panic-stop', listener);
     unsubElectron?.();
   };
+}
+
+/**
+ * Opens a direct-to-disk streaming writer so multi-GB P2P files use ~0 RAM.
+ * Returns:
+ * - P2pDiskWriter if direct-to-disk streaming is ready (Electron, Tauri, or Chrome/Edge showSaveFilePicker)
+ * - 'cancelled' if the user dismissed the Save dialog
+ * - null if the runtime has no disk-streaming API (caller falls back to in-memory Blob)
+ */
+export async function openP2pDiskWriter(
+  transferId: string,
+  fileName: string
+): Promise<P2pDiskWriter | 'cancelled' | null> {
+  const electron = getElectronBridge();
+  if (electron?.p2pFileOpen && electron.p2pFileWrite && electron.p2pFileFinish && electron.p2pFileAbort) {
+    const savedPath = await electron.p2pFileOpen(transferId, fileName);
+    if (!savedPath) return 'cancelled';
+    return {
+      kind: 'electron',
+      savedPath,
+      write: async (chunk) => {
+        const ok = await electron.p2pFileWrite!(transferId, new Uint8Array(chunk));
+        if (!ok) throw new Error('Disk write failed');
+      },
+      finish: () => electron.p2pFileFinish!(transferId),
+      abort: () => electron.p2pFileAbort!(transferId),
+    };
+  }
+
+  const tauri = getTauriInternals();
+  if (tauri) {
+    const savedPath = await tauri.invoke<string>('p2p_file_open', { transferId, fileName });
+    return {
+      kind: 'tauri',
+      savedPath,
+      write: async (chunk) => {
+        await tauri.invoke('p2p_file_write', {
+          transferId,
+          chunk: Array.from(new Uint8Array(chunk)),
+        });
+      },
+      finish: () => tauri.invoke<string>('p2p_file_finish', { transferId }),
+      abort: async () => {
+        await tauri.invoke('p2p_file_abort', { transferId }).catch(() => {});
+      },
+    };
+  }
+
+  // Browser File System Access API (Chrome / Edge on HTTPS or localhost)
+  const win = window as unknown as {
+    showSaveFilePicker?: (opts: { suggestedName: string }) => Promise<FsFileHandle>;
+  };
+  if (typeof win.showSaveFilePicker === 'function') {
+    try {
+      const handle = await win.showSaveFilePicker({ suggestedName: fileName });
+      const writable = await handle.createWritable();
+      return {
+        kind: 'fs-access',
+        savedPath: handle.name,
+        write: (chunk) => writable.write(chunk),
+        finish: async () => {
+          await writable.close();
+          return handle.name;
+        },
+        abort: async () => {
+          await writable.abort().catch(() => {});
+        },
+      };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+      // Fall back to in-memory Blob if picker is blocked/unsupported
+      return null;
+    }
+  }
+
+  return null;
+}
+
+export async function revealSavedFile(filePath: string): Promise<void> {
+  const electron = getElectronBridge();
+  if (electron?.p2pRevealFile) {
+    await electron.p2pRevealFile(filePath);
+    return;
+  }
+  const tauri = getTauriInternals();
+  if (tauri) {
+    await tauri.invoke('p2p_reveal_file', { path: filePath }).catch(() => {});
+  }
 }

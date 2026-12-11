@@ -34,6 +34,8 @@ interface CallState {
   muted: boolean;
   videoEnabled: boolean;
   screenSharing: boolean;
+  systemAudioActive: boolean;
+  systemAudioMuted: boolean;
   remoteVideoEnabled: boolean;
   remoteScreenSharing: boolean;
   controlState: RemoteControlState;
@@ -47,6 +49,7 @@ interface CallState {
   rejectCall: () => void;
   endCall: () => void;
   toggleMute: () => void;
+  toggleSystemAudio: () => void;
   toggleCamera: () => Promise<void>;
   toggleScreenShare: () => Promise<void>;
   requestControl: () => void;
@@ -115,6 +118,8 @@ function createCallStore(): UseBoundStore<StoreApi<CallState>> {
         muted: false,
         videoEnabled: false,
         screenSharing: false,
+        systemAudioActive: false,
+        systemAudioMuted: false,
         remoteVideoEnabled: false,
         remoteScreenSharing: false,
         controlState: 'none',
@@ -168,6 +173,8 @@ function createCallStore(): UseBoundStore<StoreApi<CallState>> {
       muted: false,
       videoEnabled: false,
       screenSharing: false,
+      systemAudioActive: false,
+      systemAudioMuted: false,
       remoteVideoEnabled: false,
       remoteScreenSharing: false,
       controlState: 'none',
@@ -281,6 +288,13 @@ function createCallStore(): UseBoundStore<StoreApi<CallState>> {
         set({ muted: next });
       },
 
+      toggleSystemAudio: () => {
+        if (!get().systemAudioActive) return;
+        const next = !get().systemAudioMuted;
+        voiceCallManager.setSystemAudioMuted(next);
+        set({ systemAudioMuted: next });
+      },
+
       toggleCamera: async () => {
         const next = !get().videoEnabled;
         try {
@@ -302,23 +316,43 @@ function createCallStore(): UseBoundStore<StoreApi<CallState>> {
             get().revokeControl('SCREEN_SHARE_STOPPED');
           }
           const preview = await voiceCallManager.stopScreenShare();
-          set({ screenSharing: false, localVideoStream: preview });
+          set({
+            screenSharing: false,
+            systemAudioActive: false,
+            systemAudioMuted: false,
+            localVideoStream: preview,
+          });
           syncMediaState();
           return;
         }
         try {
-          const preview = await voiceCallManager.startScreenShare(() => {
+          const { previewStream, hasSystemAudio } = await voiceCallManager.startScreenShare(() => {
             if (get().controlState === 'controlled' || get().controlState === 'requested_by_peer') {
               get().revokeControl('SCREEN_SHARE_STOPPED');
             }
             void voiceCallManager.stopScreenShare().then((nextPreview) => {
-              set({ screenSharing: false, localVideoStream: nextPreview });
+              set({
+                screenSharing: false,
+                systemAudioActive: false,
+                systemAudioMuted: false,
+                localVideoStream: nextPreview,
+              });
               syncMediaState();
             });
           });
-          if (preview) {
-            set({ screenSharing: true, localVideoStream: preview });
+          if (previewStream) {
+            set({
+              screenSharing: true,
+              systemAudioActive: hasSystemAudio,
+              systemAudioMuted: false,
+              localVideoStream: previewStream,
+            });
             syncMediaState();
+            showNotice(
+              hasSystemAudio
+                ? 'Sharing screen with system audio'
+                : 'Sharing screen (no system audio source detected)'
+            );
           }
         } catch (err) {
           if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {

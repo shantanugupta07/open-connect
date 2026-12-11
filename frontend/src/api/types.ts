@@ -134,4 +134,28 @@ export type WsIncomingEvent =
   | { type: 'call.control.request'; callId: string }
   | { type: 'call.control.grant'; callId: string; granted: boolean }
   | { type: 'call.control.revoke'; callId: string; reason: string }
-  | { type: 'call.ended'; callId: string; channelId: string | null; reason: string };
+  | { type: 'call.ended'; callId: string; channelId: string | null; reason: string }
+  | {
+      type: 'p2p.pending';
+      transferId: string;
+      channelId: string;
+      receiver: CallPeerInfo;
+      fileName: string;
+      fileSize: number;
+      mimeType: string;
+    }
+  | {
+      type: 'p2p.incoming';
+      transferId: string;
+      channelId: string;
+      sender: CallPeerInfo;
+      fileName: string;
+      fileSize: number;
+      mimeType: string;
+    }
+  | { type: 'p2p.accepted'; transferId: string }
+  | { type: 'p2p.handled'; transferId: string }
+  | { type: 'p2p.sdp.offer'; transferId: string; sdp: RTCSessionDescriptionInit }
+  | { type: 'p2p.sdp.answer'; transferId: string; sdp: RTCSessionDescriptionInit }
+  | { type: 'p2p.ice'; transferId: string; candidate: RTCIceCandidateInit }
+  | { type: 'p2p.ended'; transferId: string; reason: string };

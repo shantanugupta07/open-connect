@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlignLeft,
   Archive,
   ArchiveRestore,
   Check,
-  Columns2,
   Copy,
   Hash,
   Lock,
@@ -20,11 +18,13 @@ import {
   UserPlus,
   Users,
   Video,
+  Zap,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { ReactionSummary, UserSummary } from '../api/types';
 import { useCallStore } from '../store/useCallStore';
 import { useChatStore } from '../store/useChatStore';
+import { useP2pStore } from '../store/useP2pStore';
 import type { ChatLayout } from '../store/useThemeStore';
 import { formatDayLabel, formatTime, getAvatarGradient, getInitials, isSameDay } from '../utils/avatar';
 import { messageMentionsUser, renderMessageWithMentions } from '../utils/mentions';
@@ -34,13 +34,7 @@ import { EmojiPicker, QUICK_REACTIONS } from './EmojiPicker';
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 
-export function ChatPane({
-  chatLayout,
-  onChangeLayout,
-}: {
-  chatLayout: ChatLayout;
-  onChangeLayout: (layout: ChatLayout) => void;
-}) {
+export function ChatPane({ chatLayout }: { chatLayout: ChatLayout }) {
   const user = useChatStore((s) => s.user);
   const channels = useChatStore((s) => s.channels);
   const activeChannelId = useChatStore((s) => s.activeChannelId);
@@ -61,7 +55,9 @@ export function ChatPane({
   const deleteDm = useChatStore((s) => s.deleteDm);
   const callStatus = useCallStore((s) => s.status);
   const startCall = useCallStore((s) => s.startCall);
+  const sendFileP2p = useP2pStore((s) => s.sendFileP2p);
 
+  const p2pFileInputRef = useRef<HTMLInputElement>(null);
   const [showMembers, setShowMembers] = useState(false);
   const [showChannelMenu, setShowChannelMenu] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'none' | 'delete-dm' | 'leave-channel'>('none');
@@ -277,22 +273,42 @@ export function ChatPane({
                   <Video className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Video</span>
                 </button>
+                <input
+                  ref={p2pFileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file && activeChannelId && dmPeerId) {
+                      sendFileP2p(
+                        activeChannelId,
+                        {
+                          id: dmPeerId,
+                          username: channel.dmPeer?.username ?? otherDmMember?.username ?? 'user',
+                          displayName: title,
+                        },
+                        file
+                      );
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={!dmPeerOnline}
+                  onClick={() => p2pFileInputRef.current?.click()}
+                  title={
+                    dmPeerOnline
+                      ? `Send file directly to ${title} (P2P, no 5 MB limit)`
+                      : `${title} is offline (P2P requires recipient online)`
+                  }
+                  className="flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-2.5 py-1.5 text-xs font-medium text-violet-600 transition hover:bg-violet-500/20 disabled:cursor-not-allowed disabled:border-zinc-200/80 disabled:bg-transparent disabled:text-zinc-400 dark:text-violet-300 dark:disabled:border-white/[0.06] dark:disabled:text-zinc-600"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Send P2P</span>
+                </button>
               </>
             )}
-
-            <button
-              type="button"
-              onClick={() => onChangeLayout(chatLayout === 'split' ? 'single' : 'split')}
-              title={chatLayout === 'split' ? 'Switch to single-side layout' : 'Switch to both-sides layout'}
-              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
-                chatLayout === 'split'
-                  ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
-                  : 'border-zinc-200/80 text-zinc-600 hover:bg-zinc-100 dark:border-white/[0.07] dark:text-zinc-400 dark:hover:bg-white/[0.05] dark:hover:text-zinc-200'
-              }`}
-            >
-              {chatLayout === 'split' ? <Columns2 className="h-3.5 w-3.5" /> : <AlignLeft className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{chatLayout === 'split' ? 'Both sides' : 'Single'}</span>
-            </button>
 
             <button
               type="button"

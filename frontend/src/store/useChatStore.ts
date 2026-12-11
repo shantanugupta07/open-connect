@@ -13,6 +13,7 @@ import type {
 import { ChatWsClient, type WsStatus } from '../api/wsClient';
 import { generateUuid } from '../utils/crypto';
 import { registerCallWsSender, useCallStore } from './useCallStore';
+import { registerP2pWsSender, useP2pStore } from './useP2pStore';
 import {
   cacheChannels,
   cacheMessages,
@@ -306,6 +307,18 @@ export const useChatStore = create<ChatState>((set, get) => {
         break;
       }
 
+      case 'p2p.pending':
+      case 'p2p.incoming':
+      case 'p2p.accepted':
+      case 'p2p.handled':
+      case 'p2p.sdp.offer':
+      case 'p2p.sdp.answer':
+      case 'p2p.ice':
+      case 'p2p.ended': {
+        useP2pStore.getState().handleP2pEvent(event);
+        break;
+      }
+
       default:
         break;
     }
@@ -343,6 +356,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       onReconnected: handleReconnected,
     });
     registerCallWsSender((payload) => wsClient?.send(payload) ?? false);
+    registerP2pWsSender((payload) => wsClient?.send(payload) ?? false);
     void wsClient.connect();
   };
 
@@ -441,6 +455,7 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     logout: async () => {
       useCallStore.getState().resetOnLogout();
+      useP2pStore.getState().resetOnLogout();
       const rt = get().refreshToken;
       if (wsClient) {
         wsClient.disconnect();

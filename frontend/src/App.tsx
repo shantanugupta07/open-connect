@@ -3,6 +3,7 @@ import { MessageSquare } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { CallOverlay } from './components/CallOverlay';
 import { ChatPane } from './components/ChatPane';
+import { P2pTransferOverlay } from './components/P2pTransferOverlay';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
@@ -78,7 +79,7 @@ export function App() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-white text-zinc-900 dark:bg-[#16171C] dark:text-zinc-100">
       <Sidebar onOpenSearch={openSearch} onOpenSettings={openSettings} />
-      <ChatPane chatLayout={chatLayout} onChangeLayout={setChatLayout} />
+      <ChatPane chatLayout={chatLayout} />
       <SearchModal open={searchOpen} onClose={closeSearch} />
       <SettingsModal
         open={settingsOpen}
@@ -87,6 +88,7 @@ export function App() {
         onChangeLayout={setChatLayout}
       />
       <CallOverlay />
+      <P2pTransferOverlay />
     </div>
   );
 }

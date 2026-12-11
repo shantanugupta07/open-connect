@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronUp,
+  EyeOff,
   Hand,
   Maximize2,
   Mic,
@@ -8,6 +11,7 @@ import {
   MonitorOff,
   MonitorUp,
   MousePointerClick,
+  PanelTopClose,
   Phone,
   PhoneIncoming,
   PhoneOff,
@@ -75,6 +79,8 @@ export function CallOverlay() {
   const muted = useCallStore((s) => s.muted);
   const videoEnabled = useCallStore((s) => s.videoEnabled);
   const screenSharing = useCallStore((s) => s.screenSharing);
+  const systemAudioActive = useCallStore((s) => s.systemAudioActive);
+  const systemAudioMuted = useCallStore((s) => s.systemAudioMuted);
   const remoteVideoEnabled = useCallStore((s) => s.remoteVideoEnabled);
   const remoteScreenSharing = useCallStore((s) => s.remoteScreenSharing);
   const controlState = useCallStore((s) => s.controlState);
@@ -87,6 +93,7 @@ export function CallOverlay() {
   const rejectCall = useCallStore((s) => s.rejectCall);
   const endCall = useCallStore((s) => s.endCall);
   const toggleMute = useCallStore((s) => s.toggleMute);
+  const toggleSystemAudio = useCallStore((s) => s.toggleSystemAudio);
   const toggleCamera = useCallStore((s) => s.toggleCamera);
   const toggleScreenShare = useCallStore((s) => s.toggleScreenShare);
   const requestControl = useCallStore((s) => s.requestControl);
@@ -98,6 +105,8 @@ export function CallOverlay() {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [ringSilenced, setRingSilenced] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [stageHidden, setStageHidden] = useState(false);
+  const [controlsHidden, setControlsHidden] = useState(false);
 
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -114,13 +123,23 @@ export function CallOverlay() {
   // Auto-expand when remote peer starts screen sharing so code/docs are readable
   useEffect(() => {
     if (remoteScreenSharing) {
+      setStageHidden(false);
       setExpanded(true);
     }
   }, [remoteScreenSharing]);
 
+  // Auto-collapse presenter PiP into the slim Teams-style top bar when YOU start sharing your screen
+  useEffect(() => {
+    if (screenSharing && !remoteScreenSharing && !expanded) {
+      setStageHidden(true);
+    }
+  }, [screenSharing, remoteScreenSharing, expanded]);
+
   useEffect(() => {
     if (status === 'idle') {
       setExpanded(false);
+      setStageHidden(false);
+      setControlsHidden(false);
     }
   }, [status]);
 
@@ -128,13 +147,13 @@ export function CallOverlay() {
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = remoteStream;
     }
-  }, [remoteStream, showVideoStage, expanded, hasRemoteVisual]);
+  }, [remoteStream, showVideoStage, expanded, stageHidden, hasRemoteVisual]);
 
   useEffect(() => {
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = localVideoStream;
     }
-  }, [localVideoStream, showVideoStage, expanded, hasLocalVisual]);
+  }, [localVideoStream, showVideoStage, expanded, stageHidden, hasLocalVisual]);
 
   useEffect(() => {
     if (status !== 'incoming') {
@@ -165,6 +184,42 @@ export function CallOverlay() {
     const id = window.setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [status, connectedAt]);
+
+  // Capture keyboard reliably on window whenever controlling the remote PC (immune to button/overlay focus loss)
+  useEffect(() => {
+    if (controlState !== 'controlling' || stageHidden) return;
+
+    const isLocalTextInput = (el: Element | null) => {
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || (el as HTMLElement).isContentEditable;
+    };
+
+    const isModifierKey = (key: string) =>
+      key === 'Shift' || key === 'Control' || key === 'Alt' || key === 'Meta';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isLocalTextInput(document.activeElement)) return;
+      if (e.repeat && isModifierKey(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sendControlInput({ t: 'key', action: 'down', code: e.code, key: e.key });
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (isLocalTextInput(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sendControlInput({ t: 'key', action: 'up', code: e.code, key: e.key });
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+    };
+  }, [controlState, stageHidden, sendControlInput]);
 
   useEffect(() => {
     const onUnload = () => {
@@ -265,71 +320,247 @@ export function CallOverlay() {
         </div>
       )}
 
-      {/* Video & Screen Share Stage (Compact PiP or Expanded Theater) */}
-      {showVideoStage && (
+      {/* Teams-style Slim Top Floating Bar when video stage is hidden */}
+      {showVideoStage && stageHidden && (
+        <div className="fixed top-2.5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-white/15 bg-[#12141B]/95 px-3 py-1.5 text-xs text-white shadow-2xl backdrop-blur-md">
+          <div className="flex items-center gap-2 pr-1">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                controlState === 'controlled'
+                  ? 'bg-red-500 animate-pulse'
+                  : screenSharing
+                    ? 'bg-emerald-500 animate-pulse'
+                    : 'bg-emerald-500'
+              }`}
+            />
+            <span className="max-w-[140px] truncate font-semibold">
+              {screenSharing ? 'Sharing screen' : peerName}
+            </span>
+            <span className="text-[11px] text-zinc-400">{statusLabel}</span>
+          </div>
+
+          {controlState === 'requested_by_peer' && (
+            <div className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-2.5 py-1 text-[11px]">
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              <span className="font-medium">{peerName} wants control</span>
+              <button
+                type="button"
+                onClick={() => void respondControl(false)}
+                className="rounded-md bg-black/25 px-2 py-0.5 font-medium hover:bg-black/40"
+              >
+                Deny
+              </button>
+              <button
+                type="button"
+                onClick={() => void respondControl(true)}
+                className="rounded-md bg-white px-2 py-0.5 font-semibold text-indigo-700 hover:bg-indigo-50"
+              >
+                Allow
+              </button>
+            </div>
+          )}
+
+          {controlState === 'controlled' && (
+            <button
+              type="button"
+              onClick={() => revokeControl('REVOKED')}
+              title="Press Ctrl+Shift+Esc anytime to stop"
+              className="flex items-center gap-1.5 rounded-xl bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-red-500"
+            >
+              <ShieldAlert className="h-3.5 w-3.5 animate-pulse" />
+              <span>Stop Control</span>
+            </button>
+          )}
+
+          <div className="flex items-center gap-1 border-l border-white/10 pl-2">
+            <button
+              type="button"
+              onClick={toggleMute}
+              title={muted ? 'Unmute mic' : 'Mute mic'}
+              className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+                muted ? 'bg-amber-500/25 text-amber-300' : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
+            >
+              {muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+            </button>
+
+            {screenSharing && systemAudioActive && (
+              <button
+                type="button"
+                onClick={toggleSystemAudio}
+                title={systemAudioMuted ? 'Unmute system/video audio' : 'Mute system/video audio'}
+                className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+                  systemAudioMuted
+                    ? 'bg-amber-500/25 text-amber-300'
+                    : 'bg-emerald-600/80 text-white hover:bg-emerald-500'
+                }`}
+              >
+                {systemAudioMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void toggleScreenShare()}
+              title={screenSharing ? 'Stop sharing screen' : 'Share screen'}
+              className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+                screenSharing ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+              }`}
+            >
+              {screenSharing ? <MonitorOff className="h-3.5 w-3.5" /> : <MonitorUp className="h-3.5 w-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={endCall}
+              title="Hang up"
+              className="flex h-7 w-8 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-500"
+            >
+              <PhoneOff className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStageHidden(false)}
+              title="Show video window"
+              className="ml-0.5 flex h-7 items-center gap-1 rounded-lg bg-white/10 px-2 text-[11px] font-medium text-zinc-200 transition hover:bg-white/20"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+              <span>Show</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Video & Screen Share Stage (Compact PiP or Expanded Full-Bleed Theater) */}
+      {showVideoStage && !stageHidden && (
         <div
           className={`fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0D0E12] text-white shadow-2xl transition-all ${
-            expanded ? 'inset-5' : 'right-5 bottom-20 h-[300px] w-[420px]'
+            expanded ? 'inset-3' : 'right-5 bottom-20 h-[300px] w-[420px]'
           }`}
         >
-          {/* Top Bar */}
-          <div className="flex items-center justify-between bg-black/40 px-4 py-2.5 backdrop-blur-sm">
-            <div className="flex items-center gap-2 text-xs">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  status === 'connected' ? 'bg-emerald-500' : 'bg-amber-400 animate-pulse'
-                }`}
-              />
-              <span className="font-semibold">{peerName}</span>
-              <span className="text-zinc-400">· {statusLabel}</span>
-              {remoteScreenSharing && (
-                <span className="rounded-md bg-indigo-500/20 px-2 py-0.5 text-[10px] font-medium text-indigo-300">
-                  Sharing screen
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              {/* Viewer Request / Release Control button */}
-              {remoteScreenSharing && controlState === 'none' && (
-                <button
-                  type="button"
-                  onClick={requestControl}
-                  className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
-                >
-                  <Hand className="h-3.5 w-3.5" />
-                  <span>Request Control</span>
-                </button>
-              )}
-              {controlState === 'requested_by_me' && (
-                <span className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-300">
-                  Waiting for approval...
-                </span>
-              )}
+          {/* Floating Show-Toolbar Tab when controls are hidden in expanded mode */}
+          {expanded && controlsHidden && (
+            <div className="absolute top-2 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-black/75 px-3 py-1 text-[11px] text-white shadow-lg backdrop-blur-md">
               {controlState === 'controlling' && (
                 <button
                   type="button"
                   onClick={() => revokeControl('RELEASED')}
-                  className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-500"
+                  className="flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 font-semibold text-white hover:bg-emerald-500"
                 >
-                  <MousePointerClick className="h-3.5 w-3.5" />
-                  <span>Controlling · Release</span>
+                  <MousePointerClick className="h-3 w-3" />
+                  <span>Release</span>
                 </button>
               )}
-
               <button
                 type="button"
-                onClick={() => setExpanded((v) => !v)}
-                title={expanded ? 'Minimize to corner' : 'Expand video'}
-                className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+                onClick={() => setControlsHidden(false)}
+                className="flex items-center gap-1 text-zinc-200 hover:text-white"
               >
-                {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                <ChevronDown className="h-3.5 w-3.5" />
+                <span>Show controls</span>
               </button>
             </div>
-          </div>
+          )}
+
+          {/* Top Bar (Floating overlay in expanded mode, docked in compact PiP) */}
+          {!(expanded && controlsHidden) && (
+            <div
+              className={`z-20 flex items-center justify-between px-4 py-2 backdrop-blur-md ${
+                expanded
+                  ? 'absolute inset-x-0 top-0 bg-gradient-to-b from-black/80 via-black/55 to-transparent pb-4'
+                  : 'bg-black/40'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    status === 'connected' ? 'bg-emerald-500' : 'bg-amber-400 animate-pulse'
+                  }`}
+                />
+                <span className="font-semibold">{peerName}</span>
+                <span className="text-zinc-400">· {statusLabel}</span>
+                {remoteScreenSharing && (
+                  <span className="rounded-md bg-indigo-500/20 px-2 py-0.5 text-[10px] font-medium text-indigo-300">
+                    Sharing screen
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {/* Viewer Request / Release Control button */}
+                {remoteScreenSharing && controlState === 'none' && (
+                  <button
+                    type="button"
+                    onClick={requestControl}
+                    className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
+                  >
+                    <Hand className="h-3.5 w-3.5" />
+                    <span>Request Control</span>
+                  </button>
+                )}
+                {controlState === 'requested_by_me' && (
+                  <span className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-300">
+                    Waiting for approval...
+                  </span>
+                )}
+                {controlState === 'controlling' && (
+                  <button
+                    type="button"
+                    onClick={() => revokeControl('RELEASED')}
+                    className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-500"
+                  >
+                    <MousePointerClick className="h-3.5 w-3.5" />
+                    <span>Controlling · Release</span>
+                  </button>
+                )}
+
+                {expanded && (
+                  <button
+                    type="button"
+                    onClick={() => setControlsHidden(true)}
+                    title="Hide call controls for full screen view"
+                    className="flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-white/20 hover:text-white"
+                  >
+                    <EyeOff className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Hide controls</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    setControlsHidden(false);
+                    setStageHidden(true);
+                  }}
+                  title="Collapse to Teams-style top bar"
+                  className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+                >
+                  <PanelTopClose className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setControlsHidden(false);
+                    setExpanded((v) => !v);
+                  }}
+                  title={expanded ? 'Minimize to corner' : 'Expand video'}
+                  className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+                >
+                  {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Host Incoming Control Request Banner */}
           {controlState === 'requested_by_peer' && (
-            <div className="flex items-center justify-between gap-3 bg-indigo-600/95 px-4 py-2 text-xs text-white">
+            <div
+              className={`z-20 flex items-center justify-between gap-3 bg-indigo-600/95 px-4 py-2 text-xs text-white ${
+                expanded ? 'absolute inset-x-0 top-11' : ''
+              }`}
+            >
               <div className="flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0" />
                 <span>
@@ -358,7 +589,11 @@ export function CallOverlay() {
 
           {/* Host Active Remote Control Panic Banner */}
           {controlState === 'controlled' && (
-            <div className="flex items-center justify-between gap-3 bg-red-600 px-4 py-2 text-xs text-white">
+            <div
+              className={`z-20 flex items-center justify-between gap-3 bg-red-600 px-4 py-2 text-xs text-white ${
+                expanded ? 'absolute inset-x-0 top-11' : ''
+              }`}
+            >
               <div className="flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 animate-pulse" />
                 <span>
@@ -378,16 +613,6 @@ export function CallOverlay() {
           {/* Video Canvas */}
           <div
             tabIndex={controlState === 'controlling' ? 0 : -1}
-            onKeyDown={(e) => {
-              if (controlState !== 'controlling') return;
-              e.preventDefault();
-              sendControlInput({ t: 'key', action: 'down', code: e.code, key: e.key });
-            }}
-            onKeyUp={(e) => {
-              if (controlState !== 'controlling') return;
-              e.preventDefault();
-              sendControlInput({ t: 'key', action: 'up', code: e.code, key: e.key });
-            }}
             className={`relative flex flex-1 items-center justify-center overflow-hidden bg-[#111216] outline-none ${
               controlState === 'controlling' ? 'cursor-crosshair ring-2 ring-inset ring-emerald-500/50' : ''
             }`}
@@ -465,50 +690,84 @@ export function CallOverlay() {
             )}
           </div>
 
-          {/* Control Dock */}
-          <div className="flex items-center justify-center gap-2.5 bg-black/50 px-4 py-3 backdrop-blur-sm">
-            <button
-              type="button"
-              onClick={toggleMute}
-              title={muted ? 'Unmute mic' : 'Mute mic'}
-              className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
-                muted ? 'bg-amber-500/25 text-amber-300' : 'bg-white/10 text-white hover:bg-white/20'
+          {/* Control Dock (Floating pill in expanded mode, docked in compact PiP) */}
+          {!(expanded && controlsHidden) && (
+            <div
+              className={`z-20 flex items-center justify-center gap-2.5 backdrop-blur-md ${
+                expanded
+                  ? 'absolute bottom-4 left-1/2 -translate-x-1/2 rounded-2xl border border-white/15 bg-black/75 px-4 py-2.5 shadow-2xl'
+                  : 'bg-black/50 px-4 py-3'
               }`}
             >
-              {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
+              <button
+                type="button"
+                onClick={toggleMute}
+                title={muted ? 'Unmute mic' : 'Mute mic'}
+                className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                  muted ? 'bg-amber-500/25 text-amber-300' : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => void toggleCamera()}
-              title={videoEnabled ? 'Turn camera off' : 'Turn camera on'}
-              className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
-                videoEnabled ? 'bg-indigo-600 text-white hover:bg-indigo-500' : 'bg-white/10 text-zinc-300 hover:bg-white/20'
-              }`}
-            >
-              {videoEnabled ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
-            </button>
+              <button
+                type="button"
+                onClick={() => void toggleCamera()}
+                title={videoEnabled ? 'Turn camera off' : 'Turn camera on'}
+                className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                  videoEnabled ? 'bg-indigo-600 text-white hover:bg-indigo-500' : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                }`}
+              >
+                {videoEnabled ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => void toggleScreenShare()}
-              title={screenSharing ? 'Stop sharing screen' : 'Share screen'}
-              className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
-                screenSharing ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'bg-white/10 text-zinc-300 hover:bg-white/20'
-              }`}
-            >
-              {screenSharing ? <MonitorOff className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}
-            </button>
+              <button
+                type="button"
+                onClick={() => void toggleScreenShare()}
+                title={screenSharing ? 'Stop sharing screen' : 'Share screen'}
+                className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                  screenSharing ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                }`}
+              >
+                {screenSharing ? <MonitorOff className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}
+              </button>
 
-            <button
-              type="button"
-              onClick={endCall}
-              title="Hang up"
-              className="flex h-10 w-12 items-center justify-center rounded-xl bg-red-600 text-white shadow-sm shadow-red-500/30 transition hover:bg-red-500"
-            >
-              <PhoneOff className="h-4 w-4" />
-            </button>
-          </div>
+              {screenSharing && systemAudioActive && (
+                <button
+                  type="button"
+                  onClick={toggleSystemAudio}
+                  title={systemAudioMuted ? 'Unmute system/video audio' : 'Mute system/video audio'}
+                  className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                    systemAudioMuted
+                      ? 'bg-amber-500/25 text-amber-300'
+                      : 'bg-emerald-600/80 text-white hover:bg-emerald-500'
+                  }`}
+                >
+                  {systemAudioMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={endCall}
+                title="Hang up"
+                className="flex h-10 w-12 items-center justify-center rounded-xl bg-red-600 text-white shadow-sm shadow-red-500/30 transition hover:bg-red-500"
+              >
+                <PhoneOff className="h-4 w-4" />
+              </button>
+
+              {expanded && (
+                <button
+                  type="button"
+                  onClick={() => setControlsHidden(true)}
+                  title="Hide toolbar"
+                  className="ml-1 flex h-10 w-9 items-center justify-center rounded-xl bg-white/10 text-zinc-300 transition hover:bg-white/20 hover:text-white"
+                >
+                  <ChevronUp className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 

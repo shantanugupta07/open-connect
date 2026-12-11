@@ -9,11 +9,9 @@ import {
   Lock,
   LogOut,
   MessageSquare,
-  Moon,
   Plus,
   Search,
   Settings,
-  Sun,
   UserPlus,
   Users,
   X,
@@ -21,7 +19,6 @@ import {
 import { api } from '../api/client';
 import type { ChannelSummary, ChannelType, UserSummary } from '../api/types';
 import { useChatStore } from '../store/useChatStore';
-import { useThemeStore } from '../store/useThemeStore';
 import { getAvatarGradient, getInitials } from '../utils/avatar';
 
 export function Sidebar({
@@ -42,9 +39,6 @@ export function Sidebar({
   const joinChannel = useChatStore((s) => s.joinChannel);
   const unarchiveChannel = useChatStore((s) => s.unarchiveChannel);
   const logout = useChatStore((s) => s.logout);
-
-  const theme = useThemeStore((s) => s.theme);
-  const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
   const [channelsOpen, setChannelsOpen] = useState(true);
   const [dmsOpen, setDmsOpen] = useState(true);
@@ -149,15 +143,6 @@ export function Sidebar({
             </div>
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={toggleTheme}
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-200/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
-        >
-          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
       </div>
 
       {/* Quick Search Pill */}

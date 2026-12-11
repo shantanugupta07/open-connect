@@ -1,3 +1,4 @@
+pub mod p2p_file;
 pub mod remote_control;
 
 use tauri::Manager;
@@ -51,6 +52,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             remote_control::set_control_armed,
             remote_control::inject_remote_input,
+            p2p_file::p2p_file_open,
+            p2p_file::p2p_file_write,
+            p2p_file::p2p_file_finish,
+            p2p_file::p2p_file_abort,
+            p2p_file::p2p_reveal_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Open-Connect desktop application");
