@@ -26,6 +26,11 @@ export default defineConfig(({ mode }) => ({
         target: 'http://127.0.0.1:8120',
         changeOrigin: true,
       },
+      '/storage': {
+        target: 'http://192.168.100.104:9000',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/storage/, ''),
+      },
       '/ws': {
         target: 'ws://127.0.0.1:8120',
         ws: true,

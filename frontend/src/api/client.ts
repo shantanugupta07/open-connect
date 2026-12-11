@@ -162,6 +162,21 @@ async function request<T>(
 
 export { sha256Hex } from '../utils/crypto';
 
+function normalizeStorageUrl(rawUrl: string): string {
+  if (typeof window === 'undefined' || isDesktopApp() || window.location.protocol !== 'https:') {
+    return rawUrl;
+  }
+  if (!rawUrl.startsWith('http://')) {
+    return rawUrl;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    return `/storage${parsed.pathname}${parsed.search}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
 export const api = {
   // Auth
   register: (payload: { username: string; email: string; password: string; displayName: string }) =>
@@ -262,14 +277,16 @@ export const api = {
   },
 
   // Attachments (5 MB MinIO pipeline)
-  presignUpload: (payload: { filename: string; mimeType: string; sizeBytes: number; sha256: string }) =>
-    request<PresignUploadResponse>('/api/v1/attachments/presign', {
+  presignUpload: async (payload: { filename: string; mimeType: string; sizeBytes: number; sha256: string }) => {
+    const res = await request<PresignUploadResponse>('/api/v1/attachments/presign', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+    return { ...res, uploadUrl: normalizeStorageUrl(res.uploadUrl) };
+  },
 
   uploadToStorage: async (uploadUrl: string, file: File): Promise<void> => {
-    const res = await fetch(uploadUrl, {
+    const res = await fetch(normalizeStorageUrl(uploadUrl), {
       method: 'PUT',
       headers: { 'Content-Type': file.type || 'application/octet-stream' },
       body: file,
@@ -282,6 +299,8 @@ export const api = {
   completeUpload: (attachmentId: string) =>
     request<Attachment>(`/api/v1/attachments/${attachmentId}/complete`, { method: 'POST' }),
 
-  getDownloadUrl: (attachmentId: string) =>
-    request<DownloadUrlResponse>(`/api/v1/attachments/${attachmentId}/download`),
+  getDownloadUrl: async (attachmentId: string) => {
+    const res = await request<DownloadUrlResponse>(`/api/v1/attachments/${attachmentId}/download`);
+    return { ...res, downloadUrl: normalizeStorageUrl(res.downloadUrl) };
+  },
 };
