@@ -1,0 +1,125 @@
+package com.openconnect.backend.realtime.handler;
+
+import static com.openconnect.backend.realtime.handler.WsJsonSupport.textOrNull;
+import static com.openconnect.backend.realtime.handler.WsJsonSupport.uuidOrNull;
+
+import com.openconnect.backend.channel.service.ChannelMembershipService;
+import com.openconnect.backend.common.exception.ApiException;
+import com.openconnect.backend.realtime.TicketHandshakeInterceptor;
+import com.openconnect.backend.realtime.protocol.ChatEvents.ErrorEvent;
+import com.openconnect.backend.realtime.protocol.ChatEvents.PongEvent;
+import com.openconnect.backend.realtime.protocol.ChatEvents.PresenceUpdateEvent;
+import com.openconnect.backend.realtime.registry.InMemorySessionRegistry;
+import java.util.Set;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@Component
+@RequiredArgsConstructor
+public class ChatWebSocketHandler extends TextWebSocketHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatWebSocketHandler.class);
+
+    private final InMemorySessionRegistry sessionRegistry;
+    private final ChannelMembershipService membershipService;
+    private final MessagingWsHandler messagingHandler;
+    private final CallSignalingWsHandler callHandler;
+    private final P2pTransferWsHandler p2pHandler;
+    private final ObjectMapper objectMapper;
+
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) {
+        UUID userId = getUserId(session);
+        boolean becameOnline = sessionRegistry.register(userId, session);
+        if (becameOnline) {
+            Set<UUID> peers = membershipService.getPeerUserIds(userId);
+            sessionRegistry.sendToUsers(peers, PresenceUpdateEvent.online(userId));
+        }
+    }
+
+    @Override
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+        UUID userId = getUserId(session);
+        UUID clientMsgId = null;
+        try {
+            JsonNode root = objectMapper.readTree(message.getPayload());
+            String type = textOrNull(root, "type");
+            if (type == null) {
+                sessionRegistry.sendToSession(session, ErrorEvent.of("MISSING_TYPE", "Event 'type' is required", null));
+                return;
+            }
+            clientMsgId = uuidOrNull(root, "clientMsgId");
+
+            switch (type) {
+                case "ping" -> sessionRegistry.sendToSession(session, PongEvent.now());
+                // Messaging & presence
+                case "msg.send" -> messagingHandler.handleSend(session, userId, root, clientMsgId);
+                case "msg.edit" -> messagingHandler.handleEdit(userId, root);
+                case "msg.delete" -> messagingHandler.handleDelete(userId, root);
+                case "reaction.toggle" -> messagingHandler.handleReactionToggle(userId, root);
+                case "read.ack" -> messagingHandler.handleReadAck(userId, root);
+                case "typing.start" -> messagingHandler.handleTyping(userId, root);
+                // 1-on-1 DM WebRTC voice/video/screen/remote-control signaling
+                case "call.invite" -> callHandler.handleInvite(session, userId, root);
+                case "call.accept" -> callHandler.handleAccept(session, userId, root);
+                case "call.reject" -> callHandler.handleTerminate(userId, root, "REJECTED");
+                case "call.cancel" -> callHandler.handleTerminate(userId, root, "CANCELLED");
+                case "call.end" -> callHandler.handleTerminate(userId, root, "ENDED");
+                case "call.offer" -> callHandler.handleRelay(userId, root, "offer");
+                case "call.answer" -> callHandler.handleRelay(userId, root, "answer");
+                case "call.ice" -> callHandler.handleRelay(userId, root, "ice");
+                case "call.media" -> callHandler.handleMedia(userId, root);
+                case "call.control.request" -> callHandler.handleControl(userId, root, "request");
+                case "call.control.grant" -> callHandler.handleControl(userId, root, "grant");
+                case "call.control.revoke" -> callHandler.handleControl(userId, root, "revoke");
+                // 1-on-1 DM Direct P2P file transfer signaling
+                case "p2p.offer" -> p2pHandler.handleOffer(session, userId, root);
+                case "p2p.accept" -> p2pHandler.handleAccept(session, userId, root);
+                case "p2p.reject" -> p2pHandler.handleTerminate(userId, root, "REJECTED");
+                case "p2p.cancel" -> p2pHandler.handleTerminate(userId, root, "CANCELLED");
+                case "p2p.complete" -> p2pHandler.handleTerminate(userId, root, "COMPLETED");
+                case "p2p.sdp.offer" -> p2pHandler.handleRelay(userId, root, "offer");
+                case "p2p.sdp.answer" -> p2pHandler.handleRelay(userId, root, "answer");
+                case "p2p.ice" -> p2pHandler.handleRelay(userId, root, "ice");
+                default -> sessionRegistry.sendToSession(
+                        session, ErrorEvent.of("UNKNOWN_EVENT", "Unsupported event type: " + type, clientMsgId));
+            }
+        } catch (ApiException ex) {
+            sessionRegistry.sendToSession(session, ErrorEvent.of(ex.getCode(), ex.getMessage(), clientMsgId));
+        } catch (Exception ex) {
+            log.debug("Invalid WS payload from user {}: {}", userId, ex.getMessage());
+            sessionRegistry.sendToSession(session, ErrorEvent.of("INVALID_PAYLOAD", "Malformed JSON frame", clientMsgId));
+        }
+    }
+
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        UUID userId = getUserId(session);
+        if (userId == null) {
+            return;
+        }
+        p2pHandler.onSessionClosed(userId, session.getId());
+
+        boolean wentOffline = sessionRegistry.unregister(userId, session);
+        if (wentOffline) {
+            callHandler.onUserDisconnected(userId);
+            sessionRegistry.scheduleOffline(userId, () -> {
+                Set<UUID> peers = membershipService.getPeerUserIds(userId);
+                sessionRegistry.sendToUsers(peers, PresenceUpdateEvent.offline(userId));
+            });
+        }
+    }
+
+    private static UUID getUserId(WebSocketSession session) {
+        return (UUID) session.getAttributes().get(TicketHandshakeInterceptor.ATTR_USER_ID);
+    }
+}

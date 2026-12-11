@@ -1,9 +1,10 @@
 package com.openconnect.backend.realtime;
 
-import com.openconnect.backend.auth.WsTicketService;
+import com.openconnect.backend.auth.security.WsTicketService;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
@@ -13,15 +14,12 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @Component
+@RequiredArgsConstructor
 public class TicketHandshakeInterceptor implements HandshakeInterceptor {
 
     public static final String ATTR_USER_ID = "userId";
 
     private final WsTicketService wsTicketService;
-
-    public TicketHandshakeInterceptor(WsTicketService wsTicketService) {
-        this.wsTicketService = wsTicketService;
-    }
 
     @Override
     public boolean beforeHandshake(

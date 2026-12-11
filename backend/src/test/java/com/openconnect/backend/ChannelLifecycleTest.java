@@ -2,16 +2,16 @@ package com.openconnect.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.openconnect.backend.auth.AuthDtos.AuthResponse;
-import com.openconnect.backend.auth.AuthDtos.RegisterRequest;
-import com.openconnect.backend.channel.ChannelDtos.ChannelSummaryResponse;
-import com.openconnect.backend.channel.ChannelDtos.CreateChannelRequest;
-import com.openconnect.backend.channel.ChannelDtos.CreateDmRequest;
-import com.openconnect.backend.channel.ChannelDtos.MemberResponse;
-import com.openconnect.backend.channel.ChannelRole;
-import com.openconnect.backend.channel.ChannelType;
-import com.openconnect.backend.message.MessageDtos.MessagePageResponse;
-import com.openconnect.backend.message.MessageService;
+import com.openconnect.backend.auth.dto.AuthResponse;
+import com.openconnect.backend.auth.dto.RegisterRequest;
+import com.openconnect.backend.channel.domain.ChannelRole;
+import com.openconnect.backend.channel.domain.ChannelType;
+import com.openconnect.backend.channel.dto.ChannelSummaryResponse;
+import com.openconnect.backend.channel.dto.CreateChannelRequest;
+import com.openconnect.backend.channel.dto.CreateDmRequest;
+import com.openconnect.backend.channel.dto.MemberResponse;
+import com.openconnect.backend.message.dto.MessagePageResponse;
+import com.openconnect.backend.message.service.MessageService;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
