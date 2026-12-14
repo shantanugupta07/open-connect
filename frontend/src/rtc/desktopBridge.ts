@@ -16,6 +16,9 @@ interface ElectronBridge {
   setControlArmed: (armed: boolean) => Promise<void>;
   injectRemoteInput: (event: RemoteInputEvent) => void;
   onPanicStop: (handler: () => void) => () => void;
+  showNotification?: (payload: { title: string; body: string; channelId?: string }) => void;
+  onNotificationClick?: (handler: (channelId?: string) => void) => () => void;
+  focusWindow?: () => Promise<void>;
   p2pFileOpen?: (transferId: string, fileName: string) => Promise<string | null>;
   p2pFileWrite?: (transferId: string, chunk: Uint8Array) => Promise<boolean>;
   p2pFileFinish?: (transferId: string) => Promise<string | null>;
@@ -56,6 +59,37 @@ function getElectronBridge(): ElectronBridge | null {
 
 export function isDesktopApp(): boolean {
   return getElectronBridge() !== null || getTauriInternals() !== null;
+}
+
+export function isElectronApp(): boolean {
+  return getElectronBridge() !== null;
+}
+
+export function showElectronNotification(payload: {
+  title: string;
+  body: string;
+  channelId?: string;
+}): void {
+  const electron = getElectronBridge();
+  electron?.showNotification?.(payload);
+}
+
+export function onElectronNotificationClick(handler: (channelId?: string) => void): () => void {
+  const electron = getElectronBridge();
+  if (!electron?.onNotificationClick) return () => {};
+  return electron.onNotificationClick(handler);
+}
+
+export async function focusDesktopWindow(): Promise<void> {
+  const electron = getElectronBridge();
+  if (electron?.focusWindow) {
+    await electron.focusWindow().catch(() => {});
+    return;
+  }
+  const tauri = getTauriInternals();
+  if (tauri) {
+    await tauri.invoke('focus_main_window').catch(() => {});
+  }
 }
 
 export async function setNativeControlArmed(armed: boolean): Promise<void> {

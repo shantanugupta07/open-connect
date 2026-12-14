@@ -5,10 +5,14 @@ const {
   dialog,
   globalShortcut,
   ipcMain,
+  Menu,
+  nativeImage,
   net,
+  Notification,
   protocol,
   session,
   shell,
+  Tray,
 } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -33,9 +37,52 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow = null;
+let tray = null;
+let isQuitting = false;
 let helperProcess = null;
 let controlArmed = false;
 const openP2pStreams = new Map(); // transferId -> { filePath, stream }
+
+function restoreAndFocusWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createSystemTray() {
+  const iconPath = path.join(__dirname, '..', 'src-tauri', 'icons', 'icon.png');
+  if (!fs.existsSync(iconPath)) return;
+  try {
+    const icon = nativeImage.createFromPath(iconPath).resize({ width: 22, height: 22 });
+    tray = new Tray(icon);
+    tray.setToolTip('Open-Connect');
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: 'Open Open-Connect',
+        click: () => restoreAndFocusWindow(),
+      },
+      { type: 'separator' },
+      {
+        label: 'Quit Open-Connect',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      },
+    ]);
+    tray.setContextMenu(contextMenu);
+    tray.on('click', () => restoreAndFocusWindow());
+  } catch (err) {
+    console.warn('[Open-Connect] System tray unavailable:', err.message);
+    tray = null;
+  }
+}
 
 function closeAllP2pStreams() {
   for (const [id, entry] of openP2pStreams.entries()) {
@@ -123,6 +170,13 @@ function createWindow() {
       sandbox: false,
       backgroundThrottling: false,
     },
+  });
+
+  mainWindow.on('close', (e) => {
+    if (!isQuitting && tray) {
+      e.preventDefault();
+      mainWindow.hide();
+    }
   });
 
   mainWindow.on('closed', () => {
@@ -280,6 +334,29 @@ app.whenReady().then(() => {
     }
   });
 
+  // IPC: Native OS Desktop Notification + click-to-focus
+  ipcMain.on('openconnect:show-notification', (_event, { title, body, channelId }) => {
+    if (!Notification.isSupported()) return;
+    const iconPath = path.join(__dirname, '..', 'src-tauri', 'icons', 'icon.png');
+    const notif = new Notification({
+      title: title || 'Open-Connect',
+      body: body || '',
+      icon: fs.existsSync(iconPath) ? iconPath : undefined,
+      silent: true,
+    });
+    notif.on('click', () => {
+      restoreAndFocusWindow();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('openconnect:notification-click', channelId);
+      }
+    });
+    notif.show();
+  });
+
+  ipcMain.handle('openconnect:focus-window', () => {
+    restoreAndFocusWindow();
+  });
+
   // Global panic kill-switch: Ctrl+Shift+Escape immediately kills helper & notifies UI
   globalShortcut.register('CommandOrControl+Shift+Escape', () => {
     stopHelper();
@@ -289,15 +366,15 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  createSystemTray();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    restoreAndFocusWindow();
   });
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
   stopHelper();
   closeAllP2pStreams();
 });

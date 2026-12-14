@@ -7,8 +7,15 @@ import { P2pTransferOverlay } from './components/P2pTransferOverlay';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
+import { onElectronNotificationClick } from './rtc/desktopBridge';
+import { useCallStore } from './store/useCallStore';
 import { useChatStore } from './store/useChatStore';
 import type { ChatLayout } from './store/useThemeStore';
+import {
+  getNotificationPrefs,
+  registerNotificationClickHandler,
+  requestNotificationPermission,
+} from './utils/notifications';
 
 const LAYOUT_KEY = 'open_connect_chat_layout';
 
@@ -26,6 +33,9 @@ export function App() {
   const user = useChatStore((s) => s.user);
   const isBootstrapping = useChatStore((s) => s.isBootstrapping);
   const initSession = useChatStore((s) => s.initSession);
+  const channels = useChatStore((s) => s.channels);
+  const selectChannel = useChatStore((s) => s.selectChannel);
+  const callStatus = useCallStore((s) => s.status);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatLayout, setChatLayoutState] = useState<ChatLayout>(readSavedLayout);
@@ -47,6 +57,42 @@ export function App() {
   useEffect(() => {
     void initSession();
   }, [initSession]);
+
+  // Clicking a desktop/browser notification jumps directly to that conversation
+  useEffect(() => {
+    const handleJump = (channelId?: string) => {
+      if (channelId) {
+        void selectChannel(channelId);
+      }
+    };
+    registerNotificationClickHandler(handleJump);
+    const unsubElectron = onElectronNotificationClick(handleJump);
+    return () => {
+      unsubElectron();
+    };
+  }, [selectChannel]);
+
+  // Gently request browser Notification permission once on first user click after sign-in
+  useEffect(() => {
+    if (!user) return;
+    if (!getNotificationPrefs().enabled) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'default') return;
+
+    const askOnce = () => {
+      void requestNotificationPermission();
+      window.removeEventListener('pointerdown', askOnce);
+    };
+    window.addEventListener('pointerdown', askOnce, { once: true });
+    return () => window.removeEventListener('pointerdown', askOnce);
+  }, [user]);
+
+  // Sync window/tab title with total unread count (yielding to CallOverlay during incoming calls)
+  const totalUnread = channels.reduce((sum, ch) => sum + (ch.archived ? 0 : ch.unreadCount), 0);
+  useEffect(() => {
+    if (callStatus === 'incoming') return;
+    document.title = totalUnread > 0 ? `(${totalUnread}) Open-Connect` : 'Open-Connect';
+  }, [totalUnread, callStatus]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
