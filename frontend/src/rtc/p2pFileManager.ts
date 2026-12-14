@@ -4,9 +4,10 @@ const RTC_CONFIG: RTCConfiguration = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
 
-const CHUNK_SIZE = 64 * 1024; // 64 KB chunks (safe across all WebRTC SCTP stacks)
-const BUFFER_HIGH_WATER = 1024 * 1024; // 1 MB
-const BUFFER_LOW_WATER = 256 * 1024; // 256 KB
+const CHUNK_SIZE = 16 * 1024; // 16 KB chunks (safe across all WebRTC SCTP stacks & OS UDP buffers)
+const BUFFER_HIGH_WATER = 128 * 1024; // 128 KB (stays safely under Linux's 212 KB default UDP wmem)
+const BUFFER_LOW_WATER = 32 * 1024; // 32 KB
+const DISK_FLUSH_BATCH_BYTES = 1024 * 1024; // Coalesce incoming 16 KB chunks into 1 MB disk writes (64x fewer IPC calls)
 
 export interface P2pTransferCallbacks {
   onIceCandidate: (candidate: RTCIceCandidateInit) => void;
@@ -196,11 +197,39 @@ class P2pFileManager {
 
       // Fallback RAM chunks only when no direct-to-disk writer is active
       const chunks: ArrayBuffer[] = [];
+      // 1 MB staging batch for direct-to-disk writes (avoids thousands of tiny 16 KB IPC calls)
+      let batchChunks: Uint8Array[] = [];
+      let batchBytes = 0;
       let writeQueue: Promise<void> = Promise.resolve();
       let receivedBytes = 0;
       const startTime = performance.now();
       let lastReport = 0;
       let finished = false;
+
+      const flushDiskBatch = () => {
+        if (!session.diskWriter || batchBytes === 0) return;
+        const writer = session.diskWriter;
+        const merged = new Uint8Array(batchBytes);
+        let offset = 0;
+        for (const part of batchChunks) {
+          merged.set(part, offset);
+          offset += part.byteLength;
+        }
+        batchChunks = [];
+        batchBytes = 0;
+        const buffer = merged.buffer;
+        writeQueue = writeQueue
+          .then(() => {
+            if (session.cancelled) return;
+            return writer.write(buffer);
+          })
+          .catch((err) => {
+            if (!session.cancelled) {
+              this.cleanup(transferId);
+              callbacks.onError(err instanceof Error ? err.message : 'Disk write error');
+            }
+          });
+      };
 
       dc.onmessage = (msgEv) => {
         if (session.cancelled || finished) return;
@@ -210,6 +239,7 @@ class P2pFileManager {
             const ctrl = JSON.parse(msgEv.data) as { type?: string; bytes?: number };
             if (ctrl.type === 'eof') {
               finished = true;
+              flushDiskBatch();
               writeQueue = writeQueue
                 .then(async () => {
                   if (session.cancelled) return;
@@ -258,18 +288,11 @@ class P2pFileManager {
           receivedBytes += data.byteLength;
 
           if (session.diskWriter) {
-            const writer = session.diskWriter;
-            writeQueue = writeQueue
-              .then(() => {
-                if (session.cancelled) return;
-                return writer.write(data);
-              })
-              .catch((err) => {
-                if (!session.cancelled) {
-                  this.cleanup(transferId);
-                  callbacks.onError(err instanceof Error ? err.message : 'Disk write error');
-                }
-              });
+            batchChunks.push(new Uint8Array(data));
+            batchBytes += data.byteLength;
+            if (batchBytes >= DISK_FLUSH_BATCH_BYTES) {
+              flushDiskBatch();
+            }
           } else {
             chunks.push(data);
           }

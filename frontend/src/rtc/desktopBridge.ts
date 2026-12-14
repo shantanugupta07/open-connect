@@ -5,7 +5,11 @@ export type RemoteInputEvent =
   | { t: 'key'; action: 'down' | 'up'; code: string; key: string };
 
 interface TauriInternals {
-  invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+  invoke: <T = unknown>(
+    cmd: string,
+    args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
+    options?: { headers?: Record<string, string> }
+  ) => Promise<T>;
 }
 
 interface ElectronBridge {
@@ -132,9 +136,8 @@ export async function openP2pDiskWriter(
       kind: 'tauri',
       savedPath,
       write: async (chunk) => {
-        await tauri.invoke('p2p_file_write', {
-          transferId,
-          chunk: Array.from(new Uint8Array(chunk)),
+        await tauri.invoke('p2p_file_write', new Uint8Array(chunk), {
+          headers: { 'x-transfer-id': transferId },
         });
       },
       finish: () => tauri.invoke<string>('p2p_file_finish', { transferId }),

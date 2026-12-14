@@ -39,6 +39,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         UUID userId = getUserId(session);
+        log.info("[WS] CONNECTED user={} session={} remote={}", userId, session.getId(), session.getRemoteAddress());
         boolean becameOnline = sessionRegistry.register(userId, session);
         if (becameOnline) {
             Set<UUID> peers = membershipService.getPeerUserIds(userId);
@@ -74,22 +75,23 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 case "call.reject" -> callHandler.handleTerminate(userId, root, "REJECTED");
                 case "call.cancel" -> callHandler.handleTerminate(userId, root, "CANCELLED");
                 case "call.end" -> callHandler.handleTerminate(userId, root, "ENDED");
-                case "call.offer" -> callHandler.handleRelay(userId, root, "offer");
-                case "call.answer" -> callHandler.handleRelay(userId, root, "answer");
-                case "call.ice" -> callHandler.handleRelay(userId, root, "ice");
+                case "call.offer" -> callHandler.handleRelay(session, userId, root, "offer");
+                case "call.answer" -> callHandler.handleRelay(session, userId, root, "answer");
+                case "call.ice" -> callHandler.handleRelay(session, userId, root, "ice");
                 case "call.media" -> callHandler.handleMedia(userId, root);
                 case "call.control.request" -> callHandler.handleControl(userId, root, "request");
                 case "call.control.grant" -> callHandler.handleControl(userId, root, "grant");
                 case "call.control.revoke" -> callHandler.handleControl(userId, root, "revoke");
+                case "call.debug" -> callHandler.handleDebug(userId, root);
                 // 1-on-1 DM Direct P2P file transfer signaling
                 case "p2p.offer" -> p2pHandler.handleOffer(session, userId, root);
                 case "p2p.accept" -> p2pHandler.handleAccept(session, userId, root);
                 case "p2p.reject" -> p2pHandler.handleTerminate(userId, root, "REJECTED");
                 case "p2p.cancel" -> p2pHandler.handleTerminate(userId, root, "CANCELLED");
                 case "p2p.complete" -> p2pHandler.handleTerminate(userId, root, "COMPLETED");
-                case "p2p.sdp.offer" -> p2pHandler.handleRelay(userId, root, "offer");
-                case "p2p.sdp.answer" -> p2pHandler.handleRelay(userId, root, "answer");
-                case "p2p.ice" -> p2pHandler.handleRelay(userId, root, "ice");
+                case "p2p.sdp.offer" -> p2pHandler.handleRelay(session, userId, root, "offer");
+                case "p2p.sdp.answer" -> p2pHandler.handleRelay(session, userId, root, "answer");
+                case "p2p.ice" -> p2pHandler.handleRelay(session, userId, root, "ice");
                 default -> sessionRegistry.sendToSession(
                         session, ErrorEvent.of("UNKNOWN_EVENT", "Unsupported event type: " + type, clientMsgId));
             }
@@ -107,6 +109,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         if (userId == null) {
             return;
         }
+        log.info("[WS] CLOSED user={} session={} status={}", userId, session.getId(), status);
         p2pHandler.onSessionClosed(userId, session.getId());
 
         boolean wentOffline = sessionRegistry.unregister(userId, session);

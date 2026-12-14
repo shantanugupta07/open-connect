@@ -15,6 +15,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
+// Emit real LAN IP ICE candidates instead of .local mDNS hostnames so LAN calls & P2P work across Windows/Linux
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+
 // Register custom app:// scheme as a secure context (required for WebRTC, getUserMedia, getDisplayMedia)
 protocol.registerSchemesAsPrivileged([
   {

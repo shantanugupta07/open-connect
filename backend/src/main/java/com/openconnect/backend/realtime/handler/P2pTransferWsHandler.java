@@ -1,6 +1,8 @@
 package com.openconnect.backend.realtime.handler;
 
 import static com.openconnect.backend.realtime.handler.WsJsonSupport.requireUuid;
+import static com.openconnect.backend.realtime.handler.WsJsonSupport.resolveMdnsIceCandidate;
+import static com.openconnect.backend.realtime.handler.WsJsonSupport.summarizeIce;
 import static com.openconnect.backend.realtime.handler.WsJsonSupport.textOrNull;
 import static com.openconnect.backend.realtime.handler.WsJsonSupport.uuidOrNull;
 
@@ -11,6 +13,7 @@ import com.openconnect.backend.channel.domain.ChannelType;
 import com.openconnect.backend.channel.repository.ChannelRepository;
 import com.openconnect.backend.channel.service.ChannelMembershipService;
 import com.openconnect.backend.common.exception.ApiException;
+import com.openconnect.backend.realtime.TicketHandshakeInterceptor;
 import com.openconnect.backend.realtime.protocol.CallEvents.CallPeerInfo;
 import com.openconnect.backend.realtime.protocol.P2pEvents.P2pAcceptedEvent;
 import com.openconnect.backend.realtime.protocol.P2pEvents.P2pEndedEvent;
@@ -26,6 +29,8 @@ import com.openconnect.backend.realtime.registry.InMemorySessionRegistry;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.JsonNode;
@@ -33,6 +38,8 @@ import tools.jackson.databind.JsonNode;
 @Component
 @RequiredArgsConstructor
 public class P2pTransferWsHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(P2pTransferWsHandler.class);
 
     private final InMemorySessionRegistry sessionRegistry;
     private final InMemoryP2pTransferRegistry p2pRegistry;
@@ -121,7 +128,7 @@ public class P2pTransferWsHandler {
         });
     }
 
-    public void handleRelay(UUID senderId, JsonNode root, String kind) {
+    public void handleRelay(WebSocketSession session, UUID senderId, JsonNode root, String kind) {
         UUID transferId = requireUuid(root, "transferId");
         P2pTransfer transfer = p2pRegistry.getTransfer(transferId).orElse(null);
         if (transfer == null || !transfer.involves(senderId)) {
@@ -132,19 +139,25 @@ public class P2pTransferWsHandler {
             case "offer" -> {
                 JsonNode sdp = root.get("sdp");
                 if (sdp != null && !sdp.isNull()) {
+                    log.info("[P2P] OFFER transferId={} from={} -> to={}", transferId, senderId, recipient);
                     sessionRegistry.sendToUser(recipient, P2pSdpOfferEvent.of(transferId, sdp));
                 }
             }
             case "answer" -> {
                 JsonNode sdp = root.get("sdp");
                 if (sdp != null && !sdp.isNull()) {
+                    log.info("[P2P] ANSWER transferId={} from={} -> to={}", transferId, senderId, recipient);
                     sessionRegistry.sendToUser(recipient, P2pSdpAnswerEvent.of(transferId, sdp));
                 }
             }
             case "ice" -> {
                 JsonNode candidate = root.get("candidate");
                 if (candidate != null && !candidate.isNull()) {
-                    sessionRegistry.sendToUser(recipient, P2pIceEvent.of(transferId, candidate));
+                    String clientIp = (String) session.getAttributes().get(TicketHandshakeInterceptor.ATTR_CLIENT_IP);
+                    JsonNode resolved = resolveMdnsIceCandidate(candidate, clientIp);
+                    String candLine = resolved.path("candidate").asString("");
+                    log.info("[P2P] ICE transferId={} from={} -> to={} candidate={}", transferId, senderId, recipient, summarizeIce(candLine));
+                    sessionRegistry.sendToUser(recipient, P2pIceEvent.of(transferId, resolved));
                 }
             }
             default -> {}

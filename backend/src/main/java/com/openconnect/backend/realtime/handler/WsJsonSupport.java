@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 final class WsJsonSupport {
 
@@ -54,5 +55,55 @@ final class WsJsonSupport {
             }
         }
         return result;
+    }
+
+    /**
+     * Rewrites obfuscated Chromium/Edge WebRTC mDNS ".local" host candidates to the sender's
+     * real non-loopback LAN IP observed on the WebSocket handshake so LAN peers can connect
+     * even when multicast mDNS (UDP 5353) is blocked between Windows PCs.
+     */
+    static JsonNode resolveMdnsIceCandidate(JsonNode candidate, String clientIp) {
+        if (candidate == null || !candidate.isObject() || isLoopbackOrBlank(clientIp)) {
+            return candidate;
+        }
+        JsonNode lineNode = candidate.get("candidate");
+        if (lineNode == null || lineNode.isNull()) {
+            return candidate;
+        }
+        String line = lineNode.asString("");
+        if (!line.contains(".local")) {
+            return candidate;
+        }
+        String[] parts = line.split("\\s+");
+        if (parts.length < 8) {
+            return candidate;
+        }
+        String host = parts[4];
+        if (!host.endsWith(".local") && !host.endsWith(".local.")) {
+            return candidate;
+        }
+        parts[4] = clientIp;
+        String rewritten = String.join(" ", parts);
+        ObjectNode copy = ((ObjectNode) candidate).deepCopy();
+        copy.put("candidate", rewritten);
+        return copy;
+    }
+
+    static String summarizeIce(String candidateLine) {
+        if (candidateLine == null || candidateLine.isBlank()) {
+            return "<empty/end-of-candidates>";
+        }
+        String[] parts = candidateLine.split("\\s+");
+        if (parts.length >= 8) {
+            return parts[2] + " " + parts[4] + ":" + parts[5] + " typ=" + parts[7];
+        }
+        return candidateLine;
+    }
+
+    private static boolean isLoopbackOrBlank(String ip) {
+        if (ip == null || ip.isBlank()) {
+            return true;
+        }
+        return "127.0.0.1".equals(ip) || "::1".equals(ip) || "0:0:0:0:0:0:0:1".equals(ip);
     }
 }

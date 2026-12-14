@@ -1,6 +1,8 @@
 package com.openconnect.backend.realtime.handler;
 
 import static com.openconnect.backend.realtime.handler.WsJsonSupport.requireUuid;
+import static com.openconnect.backend.realtime.handler.WsJsonSupport.resolveMdnsIceCandidate;
+import static com.openconnect.backend.realtime.handler.WsJsonSupport.summarizeIce;
 import static com.openconnect.backend.realtime.handler.WsJsonSupport.textOrNull;
 
 import com.openconnect.backend.auth.domain.User;
@@ -10,6 +12,7 @@ import com.openconnect.backend.channel.domain.ChannelType;
 import com.openconnect.backend.channel.repository.ChannelRepository;
 import com.openconnect.backend.channel.service.ChannelMembershipService;
 import com.openconnect.backend.common.exception.ApiException;
+import com.openconnect.backend.realtime.TicketHandshakeInterceptor;
 import com.openconnect.backend.realtime.protocol.CallEvents.CallAcceptedEvent;
 import com.openconnect.backend.realtime.protocol.CallEvents.CallAnswerEvent;
 import com.openconnect.backend.realtime.protocol.CallEvents.CallControlGrantEvent;
@@ -29,6 +32,8 @@ import com.openconnect.backend.realtime.registry.InMemorySessionRegistry;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.JsonNode;
@@ -36,6 +41,8 @@ import tools.jackson.databind.JsonNode;
 @Component
 @RequiredArgsConstructor
 public class CallSignalingWsHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(CallSignalingWsHandler.class);
 
     private final InMemorySessionRegistry sessionRegistry;
     private final InMemoryCallRegistry callRegistry;
@@ -59,12 +66,14 @@ public class CallSignalingWsHandler {
                 .orElseThrow(() -> ApiException.badRequest("NO_PEER", "No recipient found in DM"));
 
         if (!sessionRegistry.isOnline(calleeId)) {
+            log.info("[CALL] INVITE rejected (OFFLINE): caller={} callee={} channel={}", callerId, calleeId, channelId);
             sessionRegistry.sendToSession(session, CallEndedEvent.of(UUID.randomUUID(), channelId, "OFFLINE"));
             return;
         }
 
         Optional<ActiveCall> created = callRegistry.startCall(channelId, callerId, calleeId);
         if (created.isEmpty()) {
+            log.info("[CALL] INVITE rejected (BUSY): caller={} callee={} channel={}", callerId, calleeId, channelId);
             sessionRegistry.sendToSession(session, CallEndedEvent.of(UUID.randomUUID(), channelId, "BUSY"));
             return;
         }
@@ -78,6 +87,9 @@ public class CallSignalingWsHandler {
         String rawMediaType = textOrNull(root, "mediaType");
         String mediaType = "VIDEO".equalsIgnoreCase(rawMediaType) ? "VIDEO" : "AUDIO";
 
+        log.info("[CALL] INVITE callId={} type={} caller={}({}) -> callee={}({})",
+                call.getCallId(), mediaType, caller.getUsername(), callerId, callee.getUsername(), calleeId);
+
         CallPeerInfo callerInfo = new CallPeerInfo(caller.getId(), caller.getUsername(), caller.getDisplayName());
         CallPeerInfo calleeInfo = new CallPeerInfo(callee.getId(), callee.getUsername(), callee.getDisplayName());
 
@@ -89,28 +101,32 @@ public class CallSignalingWsHandler {
         UUID callId = requireUuid(root, "callId");
         Optional<ActiveCall> accepted = callRegistry.acceptCall(callId, calleeId);
         if (accepted.isEmpty()) {
+            log.warn("[CALL] ACCEPT expired/invalid: callId={} callee={}", callId, calleeId);
             sessionRegistry.sendToSession(session, CallEndedEvent.of(callId, null, "EXPIRED"));
             return;
         }
         ActiveCall call = accepted.get();
+        log.info("[CALL] ACCEPT callId={} callee={} -> notifying caller={}", callId, calleeId, call.getCallerId());
         sessionRegistry.sendToUser(call.getCallerId(), CallAcceptedEvent.of(call.getCallId(), call.getChannelId()));
         sessionRegistry.sendToUserExceptSession(calleeId, session.getId(), CallHandledEvent.of(call.getCallId()));
     }
 
     public void handleTerminate(UUID userId, JsonNode root, String reason) {
         UUID callId = requireUuid(root, "callId");
-        callRegistry.endCall(callId, userId).ifPresent(call -> {
+        callRegistry.endCall(callId, userId).ifPresentOrElse(call -> {
             UUID other = call.otherParty(userId);
+            log.info("[CALL] END callId={} reason={} by={} other={}", callId, reason, userId, other);
             CallEndedEvent event = CallEndedEvent.of(call.getCallId(), call.getChannelId(), reason);
             sessionRegistry.sendToUser(other, event);
             sessionRegistry.sendToUser(userId, event);
-        });
+        }, () -> log.debug("[CALL] END ignored (not active): callId={} reason={} by={}", callId, reason, userId));
     }
 
-    public void handleRelay(UUID senderId, JsonNode root, String kind) {
+    public void handleRelay(WebSocketSession session, UUID senderId, JsonNode root, String kind) {
         UUID callId = requireUuid(root, "callId");
         ActiveCall call = callRegistry.getCall(callId).orElse(null);
         if (call == null || !call.involves(senderId)) {
+            log.warn("[CALL] RELAY({}) dropped (unknown call): callId={} from={}", kind, callId, senderId);
             return;
         }
         UUID recipient = call.otherParty(senderId);
@@ -118,19 +134,27 @@ public class CallSignalingWsHandler {
             case "offer" -> {
                 JsonNode sdp = root.get("sdp");
                 if (sdp != null && !sdp.isNull()) {
+                    int sdpLen = sdp.path("sdp").asString("").length();
+                    log.info("[CALL] OFFER callId={} from={} -> to={} sdpBytes={}", callId, senderId, recipient, sdpLen);
                     sessionRegistry.sendToUser(recipient, CallOfferEvent.of(callId, sdp));
                 }
             }
             case "answer" -> {
                 JsonNode sdp = root.get("sdp");
                 if (sdp != null && !sdp.isNull()) {
+                    int sdpLen = sdp.path("sdp").asString("").length();
+                    log.info("[CALL] ANSWER callId={} from={} -> to={} sdpBytes={}", callId, senderId, recipient, sdpLen);
                     sessionRegistry.sendToUser(recipient, CallAnswerEvent.of(callId, sdp));
                 }
             }
             case "ice" -> {
                 JsonNode candidate = root.get("candidate");
                 if (candidate != null && !candidate.isNull()) {
-                    sessionRegistry.sendToUser(recipient, CallIceEvent.of(callId, candidate));
+                    String clientIp = (String) session.getAttributes().get(TicketHandshakeInterceptor.ATTR_CLIENT_IP);
+                    JsonNode resolved = resolveMdnsIceCandidate(candidate, clientIp);
+                    String candLine = resolved.path("candidate").asString("");
+                    log.info("[CALL] ICE callId={} from={} -> to={} candidate={}", callId, senderId, recipient, summarizeIce(candLine));
+                    sessionRegistry.sendToUser(recipient, CallIceEvent.of(callId, resolved));
                 }
             }
             default -> {}
@@ -172,7 +196,15 @@ public class CallSignalingWsHandler {
     public void onUserDisconnected(UUID userId) {
         callRegistry.endActiveCallForUser(userId).ifPresent(call -> {
             UUID other = call.otherParty(userId);
+            log.info("[CALL] PEER_DISCONNECTED callId={} disconnected={} other={}", call.getCallId(), userId, other);
             sessionRegistry.sendToUser(other, CallEndedEvent.of(call.getCallId(), call.getChannelId(), "PEER_DISCONNECTED"));
         });
+    }
+
+    public void handleDebug(UUID senderId, JsonNode root) {
+        String callId = textOrNull(root, "callId");
+        String event = textOrNull(root, "event");
+        String detail = textOrNull(root, "detail");
+        log.info("[CALL-CLIENT] user={} callId={} event={} detail={}", senderId, callId, event, detail);
     }
 }
