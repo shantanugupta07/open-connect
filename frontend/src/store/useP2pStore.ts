@@ -3,6 +3,7 @@ import type { CallPeerInfo, WsIncomingEvent } from '../api/types';
 import { openP2pDiskWriter, type P2pDiskWriter } from '../rtc/desktopBridge';
 import { p2pFileManager } from '../rtc/p2pFileManager';
 import { generateUuid } from '../utils/crypto';
+import { notifyIncomingP2p } from '../utils/notifications';
 
 export type P2pTransferStatus =
   | 'waiting'
@@ -235,6 +236,12 @@ function createP2pStore(): UseBoundStore<StoreApi<P2pState>> {
               error: null,
             };
             set((state) => ({ transfers: [item, ...state.transfers] }));
+            notifyIncomingP2p({
+              senderName: event.sender.displayName || event.sender.username,
+              fileName: event.fileName,
+              fileSize: event.fileSize,
+              channelId: event.channelId,
+            });
             break;
           }
 

@@ -8,6 +8,7 @@ import {
   type RemoteInputEvent,
 } from '../rtc/desktopBridge';
 import { voiceCallManager } from '../rtc/voiceCallManager';
+import { notifyIncomingCall } from '../utils/notifications';
 
 export type CallStatus = 'idle' | 'outgoing' | 'incoming' | 'connecting' | 'connected';
 export type RemoteControlState =
@@ -445,6 +446,11 @@ function createCallStore(): UseBoundStore<StoreApi<CallState>> {
               connectedAt: null,
             });
             voiceCallManager.startRingtone('incoming');
+            notifyIncomingCall({
+              callerName: event.caller.displayName || event.caller.username,
+              mediaType: incomingType,
+              channelId: event.channelId,
+            });
             break;
           }
 

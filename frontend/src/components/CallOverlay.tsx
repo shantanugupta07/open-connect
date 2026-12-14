@@ -158,7 +158,6 @@ export function CallOverlay() {
   useEffect(() => {
     if (status !== 'incoming') {
       setRingSilenced(false);
-      document.title = 'Open-Connect';
       return;
     }
     let toggle = false;
@@ -170,7 +169,6 @@ export function CallOverlay() {
     }, 900);
     return () => {
       clearInterval(id);
-      document.title = 'Open-Connect';
     };
   }, [status, peerName, mediaType]);
 

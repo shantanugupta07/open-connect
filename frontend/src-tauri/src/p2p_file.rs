@@ -81,7 +81,7 @@ pub fn p2p_file_open(transfer_id: String, file_name: String) -> Result<String, S
     let safe = sanitize_filename(&file_name);
     let path = unique_target_path(&dir, &safe);
     let file = File::create(&path).map_err(|e| format!("Failed to create file: {e}"))?;
-    let writer = BufWriter::with_capacity(256 * 1024, file);
+    let writer = BufWriter::with_capacity(1024 * 1024, file);
 
     let mut guard = OPEN_FILES
         .lock()
@@ -99,19 +99,29 @@ pub fn p2p_file_open(transfer_id: String, file_name: String) -> Result<String, S
 }
 
 #[tauri::command]
-pub fn p2p_file_write(transfer_id: String, chunk: Vec<u8>) -> Result<(), String> {
+pub fn p2p_file_write(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let transfer_id = request
+        .headers()
+        .get("x-transfer-id")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| "Missing x-transfer-id header".to_string())?;
+
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected raw binary payload".to_string());
+    };
+
     let mut guard = OPEN_FILES
         .lock()
         .map_err(|_| "P2P file table poisoned".to_string())?;
     let Some(map) = guard.as_mut() else {
         return Err("No open P2P transfer".to_string());
     };
-    let Some(entry) = map.get_mut(&transfer_id) else {
+    let Some(entry) = map.get_mut(transfer_id) else {
         return Err("Transfer file not open".to_string());
     };
     entry
         .writer
-        .write_all(&chunk)
+        .write_all(bytes)
         .map_err(|e| format!("Write error: {e}"))
 }
 

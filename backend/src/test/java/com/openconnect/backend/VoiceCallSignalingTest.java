@@ -2,11 +2,11 @@ package com.openconnect.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.openconnect.backend.auth.AuthDtos.AuthResponse;
-import com.openconnect.backend.auth.AuthDtos.RegisterRequest;
-import com.openconnect.backend.auth.AuthDtos.WsTicketResponse;
-import com.openconnect.backend.channel.ChannelDtos.ChannelSummaryResponse;
-import com.openconnect.backend.channel.ChannelDtos.CreateDmRequest;
+import com.openconnect.backend.auth.dto.AuthResponse;
+import com.openconnect.backend.auth.dto.RegisterRequest;
+import com.openconnect.backend.auth.dto.WsTicketResponse;
+import com.openconnect.backend.channel.dto.ChannelSummaryResponse;
+import com.openconnect.backend.channel.dto.CreateDmRequest;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;

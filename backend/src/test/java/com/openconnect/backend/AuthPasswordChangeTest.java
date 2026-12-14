@@ -3,11 +3,11 @@ package com.openconnect.backend;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.openconnect.backend.auth.AuthDtos.AuthResponse;
-import com.openconnect.backend.auth.AuthDtos.ChangePasswordRequest;
-import com.openconnect.backend.auth.AuthDtos.LoginRequest;
-import com.openconnect.backend.auth.AuthDtos.RefreshRequest;
-import com.openconnect.backend.auth.AuthDtos.RegisterRequest;
+import com.openconnect.backend.auth.dto.AuthResponse;
+import com.openconnect.backend.auth.dto.ChangePasswordRequest;
+import com.openconnect.backend.auth.dto.LoginRequest;
+import com.openconnect.backend.auth.dto.RefreshRequest;
+import com.openconnect.backend.auth.dto.RegisterRequest;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;

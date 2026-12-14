@@ -5,13 +5,20 @@ export type RemoteInputEvent =
   | { t: 'key'; action: 'down' | 'up'; code: string; key: string };
 
 interface TauriInternals {
-  invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+  invoke: <T = unknown>(
+    cmd: string,
+    args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
+    options?: { headers?: Record<string, string> }
+  ) => Promise<T>;
 }
 
 interface ElectronBridge {
   setControlArmed: (armed: boolean) => Promise<void>;
   injectRemoteInput: (event: RemoteInputEvent) => void;
   onPanicStop: (handler: () => void) => () => void;
+  showNotification?: (payload: { title: string; body: string; channelId?: string }) => void;
+  onNotificationClick?: (handler: (channelId?: string) => void) => () => void;
+  focusWindow?: () => Promise<void>;
   p2pFileOpen?: (transferId: string, fileName: string) => Promise<string | null>;
   p2pFileWrite?: (transferId: string, chunk: Uint8Array) => Promise<boolean>;
   p2pFileFinish?: (transferId: string) => Promise<string | null>;
@@ -52,6 +59,37 @@ function getElectronBridge(): ElectronBridge | null {
 
 export function isDesktopApp(): boolean {
   return getElectronBridge() !== null || getTauriInternals() !== null;
+}
+
+export function isElectronApp(): boolean {
+  return getElectronBridge() !== null;
+}
+
+export function showElectronNotification(payload: {
+  title: string;
+  body: string;
+  channelId?: string;
+}): void {
+  const electron = getElectronBridge();
+  electron?.showNotification?.(payload);
+}
+
+export function onElectronNotificationClick(handler: (channelId?: string) => void): () => void {
+  const electron = getElectronBridge();
+  if (!electron?.onNotificationClick) return () => {};
+  return electron.onNotificationClick(handler);
+}
+
+export async function focusDesktopWindow(): Promise<void> {
+  const electron = getElectronBridge();
+  if (electron?.focusWindow) {
+    await electron.focusWindow().catch(() => {});
+    return;
+  }
+  const tauri = getTauriInternals();
+  if (tauri) {
+    await tauri.invoke('focus_main_window').catch(() => {});
+  }
 }
 
 export async function setNativeControlArmed(armed: boolean): Promise<void> {
@@ -132,9 +170,8 @@ export async function openP2pDiskWriter(
       kind: 'tauri',
       savedPath,
       write: async (chunk) => {
-        await tauri.invoke('p2p_file_write', {
-          transferId,
-          chunk: Array.from(new Uint8Array(chunk)),
+        await tauri.invoke('p2p_file_write', new Uint8Array(chunk), {
+          headers: { 'x-transfer-id': transferId },
         });
       },
       finish: () => tauri.invoke<string>('p2p_file_finish', { transferId }),

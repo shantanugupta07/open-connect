@@ -12,6 +12,8 @@ import type {
 } from '../api/types';
 import { ChatWsClient, type WsStatus } from '../api/wsClient';
 import { generateUuid } from '../utils/crypto';
+import { messageMentionsUser } from '../utils/mentions';
+import { notifyNewMessage } from '../utils/notifications';
 import { registerCallWsSender, useCallStore } from './useCallStore';
 import { registerP2pWsSender, useP2pStore } from './useP2pStore';
 import {
@@ -186,6 +188,31 @@ export const useChatStore = create<ChatState>((set, get) => {
             messagesByChannel: { ...state.messagesByChannel, [msg.channelId]: merged },
           };
         });
+
+        {
+          const current = get();
+          if (current.user?.id !== msg.senderId) {
+            const ch = current.channels.find((c) => c.id === msg.channelId);
+            const members = current.membersByChannel[msg.channelId] ?? [];
+            const senderMember = members.find((m) => m.userId === msg.senderId);
+            const isDm = ch?.type === 'DM';
+            const senderName =
+              senderMember?.displayName ||
+              senderMember?.username ||
+              (isDm ? ch?.dmPeer?.displayName || ch?.dmPeer?.username : undefined) ||
+              'Someone';
+            const isMentioned = messageMentionsUser(msg.body, current.user?.username);
+            notifyNewMessage({
+              channelId: msg.channelId,
+              activeChannelId: current.activeChannelId,
+              isDm,
+              isMentioned,
+              senderName,
+              channelLabel: ch?.name ?? 'channel',
+              body: msg.body ?? '',
+            });
+          }
+        }
         break;
       }
 

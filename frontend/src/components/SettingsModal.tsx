@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowBigUpDash,
+  Bell,
+  BellOff,
   Check,
   CheckCircle2,
   Eye,
@@ -11,11 +13,21 @@ import {
   Settings,
   Shield,
   Sun,
+  Volume2,
   X,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import { useChatStore } from '../store/useChatStore';
 import { useThemeStore, type ChatLayout, type Theme } from '../store/useThemeStore';
+import {
+  getBrowserNotificationPermission,
+  getNotificationPrefs,
+  requestNotificationPermission,
+  saveNotificationPrefs,
+  sendTestNotification,
+  type NotificationMode,
+  type NotificationPrefs,
+} from '../utils/notifications';
 
 export function SettingsModal({
   open,
@@ -32,7 +44,12 @@ export function SettingsModal({
   const setTheme = useThemeStore((s) => s.setTheme);
   const updateTokens = useChatStore((s) => s.updateTokens);
 
-  const [tab, setTab] = useState<'appearance' | 'security'>('appearance');
+  const [tab, setTab] = useState<'appearance' | 'notifications' | 'security'>('appearance');
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() => getNotificationPrefs());
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getBrowserNotificationPermission()
+  );
+  const [testNotice, setTestNotice] = useState<string | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -50,8 +67,12 @@ export function SettingsModal({
       setConfirmPassword('');
       setError(null);
       setSuccess(null);
+      setTestNotice(null);
       setShowCurrent(false);
       setShowNew(false);
+    } else {
+      setNotifPrefs(getNotificationPrefs());
+      setNotifPermission(getBrowserNotificationPermission());
     }
   }, [open]);
 
@@ -131,6 +152,52 @@ export function SettingsModal({
     { id: 'light', label: 'Light', icon: Sun },
   ];
 
+  const updateNotifPrefs = (patch: Partial<NotificationPrefs>) => {
+    const next = { ...notifPrefs, ...patch };
+    setNotifPrefs(next);
+    saveNotificationPrefs(next);
+  };
+
+  const handleToggleEnabled = async () => {
+    const nextEnabled = !notifPrefs.enabled;
+    updateNotifPrefs({ enabled: nextEnabled });
+    if (nextEnabled) {
+      const perm = await requestNotificationPermission();
+      setNotifPermission(perm);
+    }
+  };
+
+  const handleSendTest = async () => {
+    setTestNotice(null);
+    const result = await sendTestNotification();
+    setNotifPermission(getBrowserNotificationPermission());
+    if (result === 'sent') {
+      setTestNotice('Test notification sent.');
+    } else if (result === 'denied') {
+      setTestNotice('Blocked by browser — allow notifications in your browser site settings.');
+    } else {
+      setTestNotice('OS notifications are not supported in this environment.');
+    }
+  };
+
+  const notifModeOptions: { id: NotificationMode; title: string; subtitle: string }[] = [
+    {
+      id: 'mentions',
+      title: 'DMs & @mentions only',
+      subtitle: 'Recommended — alerts for direct messages, @mentions, calls, and P2P files',
+    },
+    {
+      id: 'all',
+      title: 'All messages',
+      subtitle: 'Notify for every new message in all channels when unfocused',
+    },
+    {
+      id: 'dnd',
+      title: 'Do Not Disturb',
+      subtitle: 'Mute all desktop banners and notification chimes',
+    },
+  ];
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
@@ -162,7 +229,7 @@ export function SettingsModal({
 
         {/* Tabs */}
         <div className="border-b border-zinc-200/80 px-5 py-2.5 dark:border-white/[0.07]">
-          <div className="grid grid-cols-2 rounded-xl bg-zinc-100 p-1 text-xs font-medium dark:bg-[#111216]">
+          <div className="grid grid-cols-3 rounded-xl bg-zinc-100 p-1 text-xs font-medium dark:bg-[#111216]">
             <button
               type="button"
               onClick={() => setTab('appearance')}
@@ -174,6 +241,18 @@ export function SettingsModal({
             >
               <Palette className="h-3.5 w-3.5" />
               <span>Appearance</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('notifications')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
+                tab === 'notifications'
+                  ? 'bg-white text-zinc-900 shadow-xs dark:bg-[#22242E] dark:text-zinc-100'
+                  : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              <span>Notifications</span>
             </button>
             <button
               type="button"
@@ -282,6 +361,119 @@ export function SettingsModal({
                   );
                 })}
               </div>
+            </div>
+          </div>
+        ) : tab === 'notifications' ? (
+          <div className="space-y-5 p-5">
+            {notifPermission === 'denied' && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+                <BellOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Browser notifications are blocked for this site. Enable them in your browser&apos;s site settings to
+                  see OS banners.
+                </span>
+              </div>
+            )}
+
+            {/* Toggles */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 dark:border-white/[0.08] dark:bg-[#111216]">
+                <div className="flex items-center gap-2.5">
+                  <Bell className="h-4 w-4 text-indigo-500" />
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Desktop notifications</div>
+                    <div className="text-[11px] text-zinc-500">Show OS banners when the app is unfocused</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={notifPrefs.enabled}
+                  onClick={() => void handleToggleEnabled()}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+                    notifPrefs.enabled ? 'bg-indigo-600' : 'bg-zinc-300 dark:bg-zinc-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition ${
+                      notifPrefs.enabled ? 'translate-x-4.5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 dark:border-white/[0.08] dark:bg-[#111216]">
+                <div className="flex items-center gap-2.5">
+                  <Volume2 className="h-4 w-4 text-indigo-500" />
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Notification chime</div>
+                    <div className="text-[11px] text-zinc-500">Play a gentle sound for new alerts</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={notifPrefs.soundEnabled}
+                  disabled={!notifPrefs.enabled}
+                  onClick={() => updateNotifPrefs({ soundEnabled: !notifPrefs.soundEnabled })}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition disabled:opacity-40 ${
+                    notifPrefs.soundEnabled ? 'bg-indigo-600' : 'bg-zinc-300 dark:bg-zinc-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition ${
+                      notifPrefs.soundEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {/* Notification Mode */}
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">Notify me about</h3>
+              <div className="space-y-2">
+                {notifModeOptions.map((opt) => {
+                  const selected = notifPrefs.mode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={!notifPrefs.enabled}
+                      onClick={() => updateNotifPrefs({ mode: opt.id })}
+                      className={`flex w-full items-start justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition disabled:opacity-40 ${
+                        selected
+                          ? 'border-indigo-500 bg-indigo-500/8 ring-2 ring-indigo-500/20 dark:bg-indigo-500/12'
+                          : 'border-zinc-200 bg-zinc-50/70 hover:border-zinc-300 dark:border-white/[0.08] dark:bg-[#111216] dark:hover:border-white/[0.15]'
+                      }`}
+                    >
+                      <div>
+                        <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{opt.title}</div>
+                        <div className="mt-0.5 text-[11px] leading-snug text-zinc-500">{opt.subtitle}</div>
+                      </div>
+                      {selected && (
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
+                          <Check className="h-2.5 w-2.5" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Test Notification */}
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <div className="text-[11px] text-zinc-500">
+                {testNotice ?? 'Verify OS banners & chime work on this device.'}
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSendTest()}
+                className="shrink-0 rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-white/[0.12] dark:bg-[#22242E] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
+              >
+                Send test
+              </button>
             </div>
           </div>
         ) : (
