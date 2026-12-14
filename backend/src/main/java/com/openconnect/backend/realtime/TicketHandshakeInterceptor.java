@@ -1,6 +1,7 @@
 package com.openconnect.backend.realtime;
 
 import com.openconnect.backend.auth.security.WsTicketService;
+import com.openconnect.backend.common.util.ClientIpResolver;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,32 +42,11 @@ public class TicketHandshakeInterceptor implements HandshakeInterceptor {
         }
 
         attributes.put(ATTR_USER_ID, userId.get());
-        String clientIp = resolveClientIp(request);
+        String clientIp = ClientIpResolver.resolve(request);
         if (clientIp != null) {
             attributes.put(ATTR_CLIENT_IP, clientIp);
         }
         return true;
-    }
-
-    private static String resolveClientIp(ServerHttpRequest request) {
-        String xff = request.getHeaders().getFirst("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            String first = xff.split(",")[0].trim();
-            if (!first.isEmpty()) {
-                return stripIpv6MappedPrefix(first);
-            }
-        }
-        if (request.getRemoteAddress() != null && request.getRemoteAddress().getAddress() != null) {
-            return stripIpv6MappedPrefix(request.getRemoteAddress().getAddress().getHostAddress());
-        }
-        return null;
-    }
-
-    private static String stripIpv6MappedPrefix(String ip) {
-        if (ip.startsWith("::ffff:") || ip.startsWith("::FFFF:")) {
-            return ip.substring(7);
-        }
-        return ip;
     }
 
     @Override

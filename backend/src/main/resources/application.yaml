@@ -54,3 +54,5 @@ app:
     secret-key: ${MINIO_SECRET_KEY:minioadmin}
     bucket: ${MINIO_BUCKET:openconnect-attachments}
     max-file-size-bytes: 5242880
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}

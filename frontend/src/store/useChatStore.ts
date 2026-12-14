@@ -85,6 +85,8 @@ interface ChatState {
   isBootstrapping: boolean;
   loadingChannelId: string | null;
   wsStatus: WsStatus;
+  wsNotice: string | null;
+  clearWsNotice: () => void;
 
   channels: ChannelSummary[];
   activeChannelId: string | null;
@@ -125,6 +127,7 @@ interface ChatState {
 
 let wsClient: ChatWsClient | null = null;
 let sessionInitializing = false;
+let wsNoticeTimer: number | null = null;
 
 function mergeMessages(existing: Message[], incoming: Message[]): Message[] {
   const byId = new Map<string, Message>();
@@ -346,6 +349,32 @@ export const useChatStore = create<ChatState>((set, get) => {
         break;
       }
 
+      case 'error': {
+        if (event.refClientMsgId) {
+          set((state) => {
+            const nextByChannel: Record<string, Message[]> = {};
+            let changed = false;
+            for (const [chId, list] of Object.entries(state.messagesByChannel)) {
+              const filtered = list.filter(
+                (m) => !(m.pending && m.clientMsgId === event.refClientMsgId)
+              );
+              if (filtered.length !== list.length) changed = true;
+              nextByChannel[chId] = filtered;
+            }
+            return changed ? { messagesByChannel: nextByChannel } : {};
+          });
+        }
+        if (event.code === 'RATE_LIMITED') {
+          if (wsNoticeTimer !== null) clearTimeout(wsNoticeTimer);
+          set({ wsNotice: event.message || 'You are sending too fast. Please slow down.' });
+          wsNoticeTimer = window.setTimeout(() => {
+            set({ wsNotice: null });
+            wsNoticeTimer = null;
+          }, 4000);
+        }
+        break;
+      }
+
       default:
         break;
     }
@@ -408,6 +437,14 @@ export const useChatStore = create<ChatState>((set, get) => {
     isBootstrapping: initialSession !== null,
     loadingChannelId: null,
     wsStatus: 'disconnected',
+    wsNotice: null,
+    clearWsNotice: () => {
+      if (wsNoticeTimer !== null) {
+        clearTimeout(wsNoticeTimer);
+        wsNoticeTimer = null;
+      }
+      set({ wsNotice: null });
+    },
     channels: [],
     activeChannelId: null,
     membersByChannel: {},
@@ -505,6 +542,14 @@ export const useChatStore = create<ChatState>((set, get) => {
         isBootstrapping: false,
         loadingChannelId: null,
         wsStatus: 'disconnected',
+    wsNotice: null,
+    clearWsNotice: () => {
+      if (wsNoticeTimer !== null) {
+        clearTimeout(wsNoticeTimer);
+        wsNoticeTimer = null;
+      }
+      set({ wsNotice: null });
+    },
         channels: [],
         activeChannelId: null,
         membersByChannel: {},

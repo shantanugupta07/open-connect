@@ -18,6 +18,7 @@ import {
   UserPlus,
   Users,
   Video,
+  X,
   Zap,
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -44,6 +45,8 @@ export function ChatPane({ chatLayout }: { chatLayout: ChatLayout }) {
   const hasMoreByChannel = useChatStore((s) => s.hasMoreByChannel);
   const onlineUsers = useChatStore((s) => s.onlineUsers);
   const typingByChannel = useChatStore((s) => s.typingByChannel);
+  const wsNotice = useChatStore((s) => s.wsNotice);
+  const clearWsNotice = useChatStore((s) => s.clearWsNotice);
   const loadOlderMessages = useChatStore((s) => s.loadOlderMessages);
   const editMessage = useChatStore((s) => s.editMessage);
   const deleteMessage = useChatStore((s) => s.deleteMessage);
@@ -816,6 +819,21 @@ export function ChatPane({ chatLayout }: { chatLayout: ChatLayout }) {
           </div>
           <div ref={bottomRef} />
         </div>
+
+        {/* Rate-limit / WS Notice */}
+        {wsNotice && (
+          <div className="mx-5 mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+            <span>{wsNotice}</span>
+            <button
+              type="button"
+              onClick={clearWsNotice}
+              className="rounded p-0.5 text-amber-600/80 hover:bg-amber-500/15 dark:text-amber-300"
+              aria-label="Dismiss notice"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Typing Indicator */}
         <div className="h-5 px-5">

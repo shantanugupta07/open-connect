@@ -8,7 +8,8 @@ public record AppProperties(
         Jwt jwt,
         Ws ws,
         Cors cors,
-        Minio minio
+        Minio minio,
+        RateLimit rateLimit
 ) {
     public record Jwt(
             String secret,
@@ -31,5 +32,9 @@ public record AppProperties(
             String secretKey,
             String bucket,
             long maxFileSizeBytes
+    ) {}
+
+    public record RateLimit(
+            boolean enabled
     ) {}
 }
