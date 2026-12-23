@@ -1,4 +1,5 @@
 import type {
+  ActiveRoomSummary,
   Attachment,
   AuthResponse,
   ChannelMember,
@@ -217,6 +218,8 @@ export const api = {
 
   // Channels & Users
   listChannels: () => request<ChannelSummary[]>('/api/v1/channels'),
+
+  listActiveCalls: () => request<ActiveRoomSummary[]>('/api/v1/channels/active-calls'),
 
   listPublicChannels: () => request<ChannelSummary[]>('/api/v1/channels/public'),
 

@@ -205,6 +205,24 @@ export function notifyIncomingCall(params: {
   });
 }
 
+export function notifyGroupCallInvite(params: {
+  inviterName: string;
+  channelName: string;
+  mediaType: 'AUDIO' | 'VIDEO';
+  channelId: string;
+}) {
+  const isFocused =
+    typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus();
+  if (isFocused) return;
+
+  dispatchOsNotification({
+    title: params.mediaType === 'VIDEO' ? 'Group Video Call Invite' : 'Group Voice Call Invite',
+    body: `${params.inviterName} invited you to join ${params.channelName}`,
+    channelId: params.channelId,
+    playSound: true,
+  });
+}
+
 export function notifyIncomingP2p(params: {
   senderName: string;
   fileName: string;
