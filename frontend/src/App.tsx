@@ -3,6 +3,7 @@ import { MessageSquare } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { CallOverlay } from './components/CallOverlay';
 import { ChatPane } from './components/ChatPane';
+import { GroupCallOverlay } from './components/GroupCallOverlay';
 import { P2pTransferOverlay } from './components/P2pTransferOverlay';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -134,6 +135,7 @@ export function App() {
         onChangeLayout={setChatLayout}
       />
       <CallOverlay />
+      <GroupCallOverlay />
       <P2pTransferOverlay />
     </div>
   );

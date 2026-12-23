@@ -9,6 +9,7 @@ import {
   Lock,
   LogOut,
   MessageSquare,
+  Phone,
   Plus,
   Search,
   Settings,
@@ -19,6 +20,7 @@ import {
 import { api } from '../api/client';
 import type { ChannelSummary, ChannelType, UserSummary } from '../api/types';
 import { useChatStore } from '../store/useChatStore';
+import { useGroupCallStore } from '../store/useGroupCallStore';
 import { getAvatarGradient, getInitials } from '../utils/avatar';
 
 export function Sidebar({
@@ -33,6 +35,7 @@ export function Sidebar({
   const channels = useChatStore((s) => s.channels);
   const activeChannelId = useChatStore((s) => s.activeChannelId);
   const onlineUsers = useChatStore((s) => s.onlineUsers);
+  const activeRoomsByChannel = useGroupCallStore((s) => s.activeRoomsByChannel);
   const selectChannel = useChatStore((s) => s.selectChannel);
   const createChannel = useChatStore((s) => s.createChannel);
   const openDm = useChatStore((s) => s.openDm);
@@ -223,11 +226,22 @@ export function Sidebar({
                       )}
                       <span className="truncate">{ch.name}</span>
                     </span>
-                    {ch.unreadCount > 0 && (
-                      <span className="ml-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1.5 text-[10px] font-semibold text-white">
-                        {ch.unreadCount}
-                      </span>
-                    )}
+                    <span className="ml-2 flex shrink-0 items-center gap-1.5">
+                      {activeRoomsByChannel[ch.id] && activeRoomsByChannel[ch.id].participantCount > 0 && (
+                        <span
+                          title={`${activeRoomsByChannel[ch.id].participantCount} in call`}
+                          className="flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+                        >
+                          <Phone className="h-2.5 w-2.5" />
+                          <span>{activeRoomsByChannel[ch.id].participantCount}</span>
+                        </span>
+                      )}
+                      {ch.unreadCount > 0 && (
+                        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1.5 text-[10px] font-semibold text-white">
+                          {ch.unreadCount}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 );
               })}

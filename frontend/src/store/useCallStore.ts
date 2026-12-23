@@ -57,6 +57,8 @@ interface CallState {
   respondControl: (granted: boolean) => Promise<void>;
   revokeControl: (reason?: string) => void;
   sendControlInput: (event: RemoteInputEvent) => void;
+  escalateCall: (inviteUserId: string) => void;
+  resetSilently: () => void;
   clearNotice: () => void;
   handleCallEvent: (event: WsIncomingEvent) => void;
   resetOnLogout: () => void;
@@ -400,6 +402,22 @@ function createCallStore(): UseBoundStore<StoreApi<CallState>> {
         if (get().controlState === 'controlling') {
           voiceCallManager.sendControlInput(event);
         }
+      },
+
+      escalateCall: (inviteUserId) => {
+        const { callId, mediaType, videoEnabled, screenSharing } = get();
+        if (!callId) return;
+        const effectiveMedia = videoEnabled || screenSharing || mediaType === 'VIDEO' ? 'VIDEO' : 'AUDIO';
+        sendWsFrame({
+          type: 'call.escalate',
+          callId,
+          inviteUserId,
+          mediaType: effectiveMedia,
+        });
+      },
+
+      resetSilently: () => {
+        resetCall();
       },
 
       clearNotice: () => set({ notice: null }),

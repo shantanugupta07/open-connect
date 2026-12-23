@@ -46,6 +46,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final ChannelMembershipService membershipService;
     private final MessagingWsHandler messagingHandler;
     private final CallSignalingWsHandler callHandler;
+    private final GroupCallWsHandler groupCallHandler;
     private final P2pTransferWsHandler p2pHandler;
     private final RateLimiterService rateLimiter;
     private final ObjectMapper objectMapper;
@@ -125,6 +126,15 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 case "call.control.grant" -> callHandler.handleControl(userId, root, "grant");
                 case "call.control.revoke" -> callHandler.handleControl(userId, root, "revoke");
                 case "call.debug" -> callHandler.handleDebug(userId, root);
+                case "call.escalate" -> groupCallHandler.handleEscalate(userId, root);
+                // Multi-user channel/group WebRTC Adaptive Mesh signaling
+                case "room.join" -> groupCallHandler.handleJoin(session, userId, root);
+                case "room.leave" -> groupCallHandler.handleLeave(userId, root);
+                case "room.offer" -> groupCallHandler.handleRelay(session, userId, root, "offer");
+                case "room.answer" -> groupCallHandler.handleRelay(session, userId, root, "answer");
+                case "room.ice" -> groupCallHandler.handleRelay(session, userId, root, "ice");
+                case "room.media" -> groupCallHandler.handleMedia(userId, root);
+                case "room.invite" -> groupCallHandler.handleInvite(userId, root);
                 // 1-on-1 DM Direct P2P file transfer signaling
                 case "p2p.offer" -> p2pHandler.handleOffer(session, userId, root);
                 case "p2p.accept" -> p2pHandler.handleAccept(session, userId, root);
@@ -156,6 +166,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         }
         log.info("[WS] CLOSED user={} session={} status={}", userId, session.getId(), status);
         p2pHandler.onSessionClosed(userId, session.getId());
+        groupCallHandler.onSessionClosed(userId, session.getId());
 
         boolean wentOffline = sessionRegistry.unregister(userId, session);
         if (wentOffline) {
@@ -191,7 +202,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                     return false;
                 }
             }
-            case "call.invite", "p2p.offer" -> {
+            case "call.invite", "call.escalate", "room.invite", "p2p.offer" -> {
                 RateLimitResult res = rateLimiter.tryConsume("ws:invite", userKey, WS_INVITE_RULE);
                 if (!res.allowed()) {
                     log.warn("[RATE_LIMIT] WS blocked category=invite type={} user={} retryAfter={}s",

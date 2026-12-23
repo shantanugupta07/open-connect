@@ -25,6 +25,7 @@ import { api } from '../api/client';
 import type { ReactionSummary, UserSummary } from '../api/types';
 import { useCallStore } from '../store/useCallStore';
 import { useChatStore } from '../store/useChatStore';
+import { useGroupCallStore } from '../store/useGroupCallStore';
 import { useP2pStore } from '../store/useP2pStore';
 import type { ChatLayout } from '../store/useThemeStore';
 import { formatDayLabel, formatTime, getAvatarGradient, getInitials, isSameDay } from '../utils/avatar';
@@ -58,6 +59,10 @@ export function ChatPane({ chatLayout }: { chatLayout: ChatLayout }) {
   const deleteDm = useChatStore((s) => s.deleteDm);
   const callStatus = useCallStore((s) => s.status);
   const startCall = useCallStore((s) => s.startCall);
+  const groupCallStatus = useGroupCallStore((s) => s.status);
+  const groupCallChannelId = useGroupCallStore((s) => s.channelId);
+  const activeRoomsByChannel = useGroupCallStore((s) => s.activeRoomsByChannel);
+  const joinGroupRoom = useGroupCallStore((s) => s.joinRoom);
   const sendFileP2p = useP2pStore((s) => s.sendFileP2p);
 
   const p2pFileInputRef = useRef<HTMLInputElement>(null);
@@ -312,6 +317,51 @@ export function ChatPane({ chatLayout }: { chatLayout: ChatLayout }) {
                 </button>
               </>
             )}
+
+            {channel.type !== 'DM' && (() => {
+              const activeRoom = activeRoomsByChannel[activeChannelId];
+              const inThisCall = groupCallStatus !== 'idle' && groupCallChannelId === activeChannelId;
+              const busyElsewhere = callStatus !== 'idle' || (groupCallStatus !== 'idle' && !inThisCall);
+              if (activeRoom && activeRoom.participantCount > 0 && !inThisCall) {
+                return (
+                  <button
+                    type="button"
+                    disabled={busyElsewhere}
+                    onClick={() => void joinGroupRoom(activeChannelId, title, activeRoom.mediaType)}
+                    title={busyElsewhere ? 'Already in another call' : `Join active call (${activeRoom.participantCount} in call)`}
+                    className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm shadow-emerald-500/20 transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                    <Phone className="h-3.5 w-3.5" />
+                    <span>Join Call ({activeRoom.participantCount})</span>
+                  </button>
+                );
+              }
+              return (
+                <>
+                  <button
+                    type="button"
+                    disabled={busyElsewhere || inThisCall}
+                    onClick={() => void joinGroupRoom(activeChannelId, title, 'AUDIO')}
+                    title={inThisCall ? 'In this call' : busyElsewhere ? 'Already in a call' : `Start group voice call in ${title}`}
+                    className="flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-600 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:border-zinc-200/80 disabled:bg-transparent disabled:text-zinc-400 dark:text-emerald-400 dark:disabled:border-white/[0.06] dark:disabled:text-zinc-600"
+                  >
+                    <Phone className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{inThisCall ? 'In Call' : 'Call'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyElsewhere || inThisCall}
+                    onClick={() => void joinGroupRoom(activeChannelId, title, 'VIDEO')}
+                    title={inThisCall ? 'In this call' : busyElsewhere ? 'Already in a call' : `Start group video call in ${title}`}
+                    className="flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-600 transition hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:border-zinc-200/80 disabled:bg-transparent disabled:text-zinc-400 dark:text-indigo-300 dark:disabled:border-white/[0.06] dark:disabled:text-zinc-600"
+                  >
+                    <Video className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Video</span>
+                  </button>
+                </>
+              );
+            })()}
 
             <button
               type="button"

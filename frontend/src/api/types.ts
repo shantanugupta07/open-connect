@@ -112,6 +112,22 @@ export interface CallPeerInfo {
   displayName: string;
 }
 
+export interface RoomParticipantInfo {
+  userId: string;
+  username: string;
+  displayName: string;
+  muted: boolean;
+  videoEnabled: boolean;
+  screenSharing: boolean;
+}
+
+export interface ActiveRoomSummary {
+  channelId: string;
+  roomId: string;
+  participantCount: number;
+  mediaType: CallMediaType;
+}
+
 export type WsIncomingEvent =
   | { type: 'msg.ack'; clientMsgId: string; messageId: string; channelId: string; createdAt: string }
   | { type: 'msg.new'; message: Message }
@@ -135,6 +151,52 @@ export type WsIncomingEvent =
   | { type: 'call.control.grant'; callId: string; granted: boolean }
   | { type: 'call.control.revoke'; callId: string; reason: string }
   | { type: 'call.ended'; callId: string; channelId: string | null; reason: string }
+  | {
+      type: 'call.escalated';
+      oldCallId: string;
+      newChannelId: string;
+      newChannelName: string;
+      roomId: string;
+      mediaType: CallMediaType;
+      invitedUser: CallPeerInfo;
+    }
+  | {
+      type: 'room.state';
+      roomId: string;
+      channelId: string;
+      channelName: string;
+      mediaType: CallMediaType;
+      participants: RoomParticipantInfo[];
+    }
+  | { type: 'room.participant.joined'; roomId: string; channelId: string; participant: RoomParticipantInfo }
+  | { type: 'room.participant.left'; roomId: string; channelId: string; userId: string }
+  | {
+      type: 'room.media';
+      roomId: string;
+      channelId: string;
+      userId: string;
+      muted: boolean;
+      videoEnabled: boolean;
+      screenSharing: boolean;
+    }
+  | {
+      type: 'room.active';
+      channelId: string;
+      roomId: string;
+      participantCount: number;
+      mediaType: CallMediaType;
+    }
+  | {
+      type: 'room.invite';
+      roomId: string;
+      channelId: string;
+      channelName: string;
+      inviter: CallPeerInfo;
+      mediaType: CallMediaType;
+    }
+  | { type: 'room.offer'; roomId: string; channelId: string; fromUserId: string; sdp: RTCSessionDescriptionInit }
+  | { type: 'room.answer'; roomId: string; channelId: string; fromUserId: string; sdp: RTCSessionDescriptionInit }
+  | { type: 'room.ice'; roomId: string; channelId: string; fromUserId: string; candidate: RTCIceCandidateInit }
   | {
       type: 'p2p.pending';
       transferId: string;

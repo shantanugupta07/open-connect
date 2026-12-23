@@ -15,6 +15,11 @@ import { generateUuid } from '../utils/crypto';
 import { messageMentionsUser } from '../utils/mentions';
 import { notifyNewMessage } from '../utils/notifications';
 import { registerCallWsSender, useCallStore } from './useCallStore';
+import {
+  registerGroupCallUserProvider,
+  registerGroupCallWsSender,
+  useGroupCallStore,
+} from './useGroupCallStore';
 import { registerP2pWsSender, useP2pStore } from './useP2pStore';
 import {
   cacheChannels,
@@ -337,6 +342,39 @@ export const useChatStore = create<ChatState>((set, get) => {
         break;
       }
 
+      case 'call.escalated': {
+        // Teams-style seamless transition: preserve audio/video preferences, tear down 1-on-1 DM call,
+        // load & select the newly formed GROUP channel, and auto-join its Group Call room.
+        const prevCall = useCallStore.getState();
+        const preservedMuted = prevCall.muted;
+        const wantVideo = prevCall.videoEnabled || prevCall.screenSharing || event.mediaType === 'VIDEO';
+        prevCall.resetSilently();
+
+        void (async () => {
+          await get().loadChannels();
+          await get().selectChannel(event.newChannelId);
+          await useGroupCallStore
+            .getState()
+            .joinRoom(event.newChannelId, event.newChannelName, wantVideo ? 'VIDEO' : 'AUDIO', {
+              initialMuted: preservedMuted,
+            });
+        })();
+        break;
+      }
+
+      case 'room.state':
+      case 'room.participant.joined':
+      case 'room.participant.left':
+      case 'room.media':
+      case 'room.active':
+      case 'room.invite':
+      case 'room.offer':
+      case 'room.answer':
+      case 'room.ice': {
+        useGroupCallStore.getState().handleGroupCallEvent(event);
+        break;
+      }
+
       case 'p2p.pending':
       case 'p2p.incoming':
       case 'p2p.accepted':
@@ -383,6 +421,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   const handleReconnected = () => {
     const activeId = get().activeChannelId;
     void get().loadChannels();
+    void useGroupCallStore.getState().loadActiveCalls();
     if (activeId) {
       const msgs = get().messagesByChannel[activeId] ?? [];
       const lastReal = [...msgs].reverse().find((m) => !m.pending);
@@ -412,8 +451,11 @@ export const useChatStore = create<ChatState>((set, get) => {
       onReconnected: handleReconnected,
     });
     registerCallWsSender((payload) => wsClient?.send(payload) ?? false);
+    registerGroupCallWsSender((payload) => wsClient?.send(payload) ?? false);
+    registerGroupCallUserProvider(() => get().user);
     registerP2pWsSender((payload) => wsClient?.send(payload) ?? false);
     void wsClient.connect();
+    void useGroupCallStore.getState().loadActiveCalls();
   };
 
   configureApiAuth({
@@ -519,6 +561,7 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     logout: async () => {
       useCallStore.getState().resetOnLogout();
+      useGroupCallStore.getState().resetOnLogout();
       useP2pStore.getState().resetOnLogout();
       const rt = get().refreshToken;
       if (wsClient) {

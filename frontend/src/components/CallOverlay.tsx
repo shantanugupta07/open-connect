@@ -15,16 +15,21 @@ import {
   Phone,
   PhoneIncoming,
   PhoneOff,
+  Search,
   ShieldAlert,
+  UserPlus,
   Video,
   VideoOff,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import { api } from '../api/client';
+import type { UserSummary } from '../api/types';
 import { isDesktopApp } from '../rtc/desktopBridge';
 import { voiceCallManager } from '../rtc/voiceCallManager';
 import { useCallStore } from '../store/useCallStore';
+import { useChatStore } from '../store/useChatStore';
 import { getAvatarGradient, getInitials } from '../utils/avatar';
 
 function computeNormalizedVideoCoords(
@@ -100,13 +105,18 @@ export function CallOverlay() {
   const respondControl = useCallStore((s) => s.respondControl);
   const revokeControl = useCallStore((s) => s.revokeControl);
   const sendControlInput = useCallStore((s) => s.sendControlInput);
+  const escalateCall = useCallStore((s) => s.escalateCall);
   const clearNotice = useCallStore((s) => s.clearNotice);
+  const currentUser = useChatStore((s) => s.user);
 
   const [elapsedSec, setElapsedSec] = useState(0);
   const [ringSilenced, setRingSilenced] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [stageHidden, setStageHidden] = useState(false);
   const [controlsHidden, setControlsHidden] = useState(false);
+  const [addParticipantOpen, setAddParticipantOpen] = useState(false);
+  const [addParticipantQuery, setAddParticipantQuery] = useState('');
+  const [addParticipantResults, setAddParticipantResults] = useState<UserSummary[]>([]);
 
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -140,8 +150,31 @@ export function CallOverlay() {
       setExpanded(false);
       setStageHidden(false);
       setControlsHidden(false);
+      setAddParticipantOpen(false);
+      setAddParticipantQuery('');
+      setAddParticipantResults([]);
     }
   }, [status]);
+
+  useEffect(() => {
+    if (!addParticipantOpen) return;
+    const trimmed = addParticipantQuery.trim();
+    if (!trimmed) {
+      setAddParticipantResults([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void api
+        .searchUsers(trimmed)
+        .then((users) => {
+          setAddParticipantResults(
+            users.filter((u) => u.id !== currentUser?.id && u.id !== peer?.id)
+          );
+        })
+        .catch(() => setAddParticipantResults([]));
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [addParticipantOpen, addParticipantQuery, currentUser?.id, peer?.id]);
 
   useEffect(() => {
     if (remoteVideoRef.current) {
@@ -745,6 +778,21 @@ export function CallOverlay() {
                 </button>
               )}
 
+              {status === 'connected' && (
+                <button
+                  type="button"
+                  onClick={() => setAddParticipantOpen((v) => !v)}
+                  title="Add person (creates a Group chat & upgrades to Group Call)"
+                  className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                    addParticipantOpen
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-white/10 text-zinc-300 hover:bg-white/20 hover:text-white'
+                  }`}
+                >
+                  <UserPlus className="h-4 w-4" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={endCall}
@@ -822,6 +870,21 @@ export function CallOverlay() {
               <MonitorUp className="h-4 w-4" />
             </button>
 
+            {status === 'connected' && (
+              <button
+                type="button"
+                onClick={() => setAddParticipantOpen((v) => !v)}
+                title="Add person (creates a Group chat & upgrades to Group Call)"
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  addParticipantOpen
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-white/[0.07] dark:text-zinc-200 dark:hover:bg-white/[0.12]'
+                }`}
+              >
+                <UserPlus className="h-4 w-4" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={endCall}
@@ -830,6 +893,75 @@ export function CallOverlay() {
             >
               <PhoneOff className="h-4 w-4" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Teams-Style Add Participant Modal (Escalates 1-on-1 Call -> New Group Chat + Group Call) */}
+      {addParticipantOpen && status === 'connected' && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setAddParticipantOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-white/[0.12] bg-[#1A1C23] p-4 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <UserPlus className="h-4 w-4 text-indigo-400" />
+                <h3 className="text-sm font-semibold">Add person to call</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddParticipantOpen(false)}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-3 text-[11px] text-zinc-400">
+              Creates a new Group chat with {peerName} and the selected person, and upgrades this call.
+            </p>
+            <div className="flex items-center gap-2 rounded-xl border border-white/[0.1] bg-[#11131A] px-3 py-2">
+              <Search className="h-3.5 w-3.5 text-zinc-500" />
+              <input
+                type="text"
+                value={addParticipantQuery}
+                onChange={(e) => setAddParticipantQuery(e.target.value)}
+                placeholder="Search by username or name..."
+                autoFocus
+                className="w-full bg-transparent text-xs text-white outline-none placeholder:text-zinc-500"
+              />
+            </div>
+            <div className="mt-2.5 max-h-48 space-y-1 overflow-y-auto">
+              {addParticipantResults.length === 0 ? (
+                <p className="py-4 text-center text-xs text-zinc-500">
+                  {addParticipantQuery.trim() ? 'No matching users found' : 'Type a name to search'}
+                </p>
+              ) : (
+                addParticipantResults.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => {
+                      escalateCall(u.id);
+                      setAddParticipantOpen(false);
+                      setAddParticipantQuery('');
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition hover:bg-white/[0.08]"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-white">{u.displayName}</div>
+                      <div className="truncate text-[10px] text-zinc-400">@{u.username}</div>
+                    </div>
+                    <span className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white">
+                      Add &amp; Call
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -9,6 +9,8 @@ import com.openconnect.backend.channel.dto.MemberResponse;
 import com.openconnect.backend.channel.service.ChannelMembershipService;
 import com.openconnect.backend.channel.service.ChannelService;
 import com.openconnect.backend.channel.service.DirectMessageService;
+import com.openconnect.backend.realtime.protocol.GroupCallEvents.ActiveRoomSummary;
+import com.openconnect.backend.realtime.registry.InMemoryGroupCallRegistry;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -32,10 +34,19 @@ public class ChannelController {
     private final ChannelService channelService;
     private final DirectMessageService directMessageService;
     private final ChannelMembershipService membershipService;
+    private final InMemoryGroupCallRegistry groupCallRegistry;
 
     @GetMapping
     public List<ChannelSummaryResponse> listChannels(@AuthenticationPrincipal AuthenticatedUser user) {
         return channelService.listUserChannels(user.id());
+    }
+
+    @GetMapping("/active-calls")
+    public List<ActiveRoomSummary> listActiveCalls(@AuthenticationPrincipal AuthenticatedUser user) {
+        List<UUID> channelIds = channelService.listUserChannels(user.id()).stream()
+                .map(ChannelSummaryResponse::id)
+                .toList();
+        return groupCallRegistry.listActiveRooms(channelIds);
     }
 
     @GetMapping("/public")
