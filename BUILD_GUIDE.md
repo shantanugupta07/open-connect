@@ -134,3 +134,45 @@ The workflow is configured in [`.github/workflows/build-desktop.yml`](.github/wo
 - **Public repositories**: Free, unlimited standard runner minutes.
 - **Private repositories**: GitHub Free includes 2,000 minutes/month. Note that **Linux = 1×**, **Windows = 2×**, and **macOS = 10×** minute multipliers. Rust & npm caching (`Swatinem/rust-cache` + `setup-node` cache) is enabled in the workflow to keep build times short.
   - *Tip:* If your repo is private and you only want cloud builds on demand or on releases (to save macOS minutes), you can remove the `branches: [master, main]` lines from `.github/workflows/build-desktop.yml` and trigger builds via tags or the **Run workflow** button.
+
+---
+
+## 5. Mobile App Builds: iOS & Android (`mobile/`)
+
+The mobile app in `mobile/` is built with **React Native + `react-native-webrtc`** for full native Voice/Video Calling, Screen Sharing, and Direct P2P File Transfer.
+
+### Local iOS Build (macOS + Xcode)
+1. Install **Xcode** (Mac App Store) + iOS Simulator runtime, then install `cocoapods` and `watchman`:
+   ```bash
+   sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+   brew install cocoapods watchman
+   ```
+2. Install JS & CocoaPods dependencies and run on iOS Simulator:
+   ```bash
+   cd mobile
+   npm ci
+   cd ios && pod install && cd ..
+   npx react-native run-ios
+   ```
+3. **Physical iPhone (Free Apple ID)**: Open `mobile/ios/OpenConnectMobile.xcworkspace` in Xcode → select your Personal Team under **Signing & Capabilities** → select your connected iPhone → click **Run** (free profiles renew every 7 days). Enter your Mac's LAN IP (e.g. `http://192.168.29.56:8120`) as the **Server URL** on the login screen.
+
+### Local Android Build (Android Studio / Gradle)
+1. Install **Android Studio** (with Android SDK & Java 17).
+2. Run on Emulator / USB phone or build a standalone `.apk`:
+   ```bash
+   cd mobile
+   npm ci
+
+   # Run on Emulator or connected Android phone
+   npx react-native run-android
+
+   # Build standalone installable APK
+   cd android && ./gradlew assembleRelease
+   ```
+   Output APK: `mobile/android/app/build/outputs/apk/release/app-release.apk`.
+
+### Cloud Mobile Builds (GitHub Actions)
+[`.github/workflows/build-mobile.yml`](.github/workflows/build-mobile.yml) automatically builds whenever files in `mobile/` are pushed to `master`/`main`, on `v*` tags, or via **Actions → Run workflow**:
+- **Android**: Builds `app-release.apk` on `ubuntu-24.04` and uploads it as a downloadable artifact (and attaches it to GitHub Releases on `v*` tags).
+- **iOS**: Verifies TypeScript, CocoaPods, and builds an unsigned iOS Simulator `.app` on `macos-14`.
+
