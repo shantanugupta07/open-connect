@@ -14,7 +14,8 @@
     "tauri": "tauri",
     "electron:helper": "cargo build --release --manifest-path src-tauri/Cargo.toml --bin open-connect-input-helper",
     "electron:start": "npm run build && npm run electron:helper && electron .",
-    "electron:build": "npm run build && npm run electron:helper && electron-builder --linux"
+    "electron:build": "npm run build && npm run electron:helper && electron-builder --linux",
+    "electron:build:mac": "npm run build && npm run electron:helper && electron-builder --mac --arm64"
   },
   "dependencies": {
     "dexie": "^4.0.11",
@@ -58,6 +59,35 @@
       "target": [
         "AppImage",
         "deb"
+      ]
+    },
+    "mac": {
+      "icon": "src-tauri/icons/icon.icns",
+      "category": "public.app-category.social-networking",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "entitlements": "electron/entitlements.mac.plist",
+      "entitlementsInherit": "electron/entitlements.mac.plist",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Open-Connect needs camera access for video calls.",
+        "NSMicrophoneUsageDescription": "Open-Connect needs microphone access for voice and video calls.",
+        "NSScreenCaptureUsageDescription": "Open-Connect needs screen recording access to share your screen.",
+        "NSLocalNetworkUsageDescription": "Open-Connect uses the local network for peer-to-peer calls and file transfers."
+      },
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
       ]
     }
   }

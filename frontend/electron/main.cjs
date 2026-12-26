@@ -12,6 +12,7 @@ const {
   protocol,
   session,
   shell,
+  systemPreferences,
   Tray,
 } = require('electron');
 const { spawn } = require('node:child_process');
@@ -55,11 +56,22 @@ function restoreAndFocusWindow() {
   mainWindow.focus();
 }
 
+function createApplicationMenu() {
+  if (process.platform !== 'darwin') return;
+  const template = [
+    { role: 'appMenu' },
+    { role: 'editMenu' },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 function createSystemTray() {
   const iconPath = path.join(__dirname, '..', 'src-tauri', 'icons', 'icon.png');
   if (!fs.existsSync(iconPath)) return;
   try {
-    const icon = nativeImage.createFromPath(iconPath).resize({ width: 22, height: 22 });
+    const size = process.platform === 'darwin' ? 18 : 22;
+    const icon = nativeImage.createFromPath(iconPath).resize({ width: size, height: size });
     tray = new Tray(icon);
     tray.setToolTip('Open-Connect');
     const contextMenu = Menu.buildFromTemplate([
@@ -77,7 +89,9 @@ function createSystemTray() {
       },
     ]);
     tray.setContextMenu(contextMenu);
-    tray.on('click', () => restoreAndFocusWindow());
+    if (process.platform !== 'darwin') {
+      tray.on('click', () => restoreAndFocusWindow());
+    }
   } catch (err) {
     console.warn('[Open-Connect] System tray unavailable:', err.message);
     tray = null;
@@ -130,6 +144,16 @@ function stopHelper() {
 
 function startHelper() {
   stopHelper();
+  if (process.platform === 'darwin') {
+    const trusted = systemPreferences.isTrustedAccessibilityClient(true);
+    if (!trusted) {
+      console.warn(
+        '[Open-Connect] macOS Accessibility permission required for remote control. ' +
+          'Enable Open-Connect under System Settings -> Privacy & Security -> Accessibility.'
+      );
+      return false;
+    }
+  }
   const helperPath = resolveHelperPath();
   if (!fs.existsSync(helperPath)) {
     console.error('[Open-Connect] Input helper binary not found:', helperPath);
@@ -224,8 +248,28 @@ app.whenReady().then(() => {
     'clipboard-sanitized-write',
   ]);
   session.defaultSession.setPermissionRequestHandler(
-    (_webContents, permission, callback) => {
-      callback(allowedPermissions.has(permission));
+    async (_webContents, permission, callback) => {
+      if (!allowedPermissions.has(permission)) {
+        callback(false);
+        return;
+      }
+      if (process.platform === 'darwin') {
+        try {
+          if (permission === 'media' || permission === 'audioCapture') {
+            if (systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
+              await systemPreferences.askForMediaAccess('microphone');
+            }
+          }
+          if (permission === 'media' || permission === 'videoCapture') {
+            if (systemPreferences.getMediaAccessStatus('camera') === 'not-determined') {
+              await systemPreferences.askForMediaAccess('camera');
+            }
+          }
+        } catch (err) {
+          console.warn('[Open-Connect] macOS media permission prompt failed:', err.message);
+        }
+      }
+      callback(true);
     }
   );
   session.defaultSession.setPermissionCheckHandler(
@@ -236,13 +280,23 @@ app.whenReady().then(() => {
   session.defaultSession.setDisplayMediaRequestHandler(
     async (_request, callback) => {
       try {
+        if (process.platform === 'darwin') {
+          const screenStatus = systemPreferences.getMediaAccessStatus('screen');
+          if (screenStatus === 'denied' || screenStatus === 'restricted') {
+            console.warn(
+              '[Open-Connect] macOS Screen Recording permission denied. ' +
+                'Enable Open-Connect under System Settings -> Privacy & Security -> Screen & System Audio Recording.'
+            );
+          }
+        }
         const sources = await desktopCapturer.getSources({
           types: ['screen'],
         });
         const primary = sources[0];
         if (primary) {
-          // Electron's 'loopback' display audio is Windows-only; Linux uses PulseAudio/PipeWire Monitor sink fallback
-          if (process.platform === 'win32') {
+          // Electron supports 'loopback' display audio on Windows (WASAPI) and macOS 13+ (ScreenCaptureKit);
+          // Linux uses PulseAudio/PipeWire Monitor sink fallback
+          if (process.platform === 'win32' || process.platform === 'darwin') {
             callback({ video: primary, audio: 'loopback' });
           } else {
             callback({ video: primary });
@@ -357,14 +411,19 @@ app.whenReady().then(() => {
     restoreAndFocusWindow();
   });
 
-  // Global panic kill-switch: Ctrl+Shift+Escape immediately kills helper & notifies UI
-  globalShortcut.register('CommandOrControl+Shift+Escape', () => {
+  // Global panic kill-switch: Ctrl+Shift+Escape (and Cmd+Shift+Escape on macOS) immediately kills helper & notifies UI
+  const triggerPanicStop = () => {
     stopHelper();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('openconnect:panic-stop');
     }
-  });
+  };
+  globalShortcut.register('CommandOrControl+Shift+Escape', triggerPanicStop);
+  if (process.platform === 'darwin') {
+    globalShortcut.register('Control+Shift+Escape', triggerPanicStop);
+  }
 
+  createApplicationMenu();
   createWindow();
   createSystemTray();
 

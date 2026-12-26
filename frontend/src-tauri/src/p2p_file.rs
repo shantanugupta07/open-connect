@@ -166,6 +166,12 @@ pub fn p2p_reveal_file(path: String) -> Result<(), String> {
             .arg(format!("/select,{path}"))
             .spawn();
     }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open")
+            .args(["-R", &path])
+            .spawn();
+    }
     #[cfg(target_os = "linux")]
     {
         if let Some(parent) = Path::new(&path).parent() {

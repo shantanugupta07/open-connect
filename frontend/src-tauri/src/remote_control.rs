@@ -1,10 +1,13 @@
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use serde::Deserialize;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
 
 static CONTROL_ARMED: AtomicBool = AtomicBool::new(false);
-static ENIGO_INSTANCE: Mutex<Option<Enigo>> = Mutex::new(None);
+
+thread_local! {
+    static ENIGO_INSTANCE: RefCell<Option<Enigo>> = const { RefCell::new(None) };
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
@@ -31,16 +34,16 @@ pub fn inject_remote_input(event: RemoteInputEvent) -> Result<(), String> {
         return Ok(());
     }
 
-    let mut guard = ENIGO_INSTANCE
-        .lock()
-        .map_err(|_| "Input engine lock poisoned".to_string())?;
-    if guard.is_none() {
-        let enigo = Enigo::new(&Settings::default())
-            .map_err(|e| format!("Failed to initialize OS input engine: {e}"))?;
-        *guard = Some(enigo);
-    }
-    let enigo = guard.as_mut().unwrap();
-    inject_event_direct(enigo, event)
+    ENIGO_INSTANCE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if guard.is_none() {
+            let enigo = Enigo::new(&Settings::default())
+                .map_err(|e| format!("Failed to initialize OS input engine: {e}"))?;
+            *guard = Some(enigo);
+        }
+        let enigo = guard.as_mut().unwrap();
+        inject_event_direct(enigo, event)
+    })
 }
 
 pub fn inject_event_direct(enigo: &mut Enigo, event: RemoteInputEvent) -> Result<(), String> {

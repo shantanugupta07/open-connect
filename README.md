@@ -2,7 +2,7 @@
 
 **Open-Connect** is a lightweight, self-hosted, single-server team communication and collaboration platform — combining real-time chat, in-house 1-on-1 and multi-user voice/video calls, 1080p screen sharing with remote desktop control, and direct peer-to-peer (P2P) multi-GB file transfers, with **zero third-party media servers** and **no Redis required**.
 
-It runs as a **Web App**, a native **Windows Desktop App** (Tauri v2 + Rust), and a **Linux Desktop App** (Electron + Rust input helper).
+It runs as a **Web App**, a native **Windows Desktop App** (Tauri v2 + Rust), and a **Linux / macOS Desktop App** (Electron + Rust input helper).
 
 ---
 
@@ -42,7 +42,7 @@ It runs as a **Web App**, a native **Windows Desktop App** (Tauri v2 + Rust), an
 | **Backend** | Java 21, Spring Boot 4.2, Spring Security, Spring WebSocket, JPA/Hibernate, Flyway, Gradle |
 | **Database & Object Storage** | PostgreSQL 18, MinIO (S3-compatible) |
 | **Frontend** | React 19, TypeScript, Vite 6, Tailwind CSS v4, Zustand v5, Dexie (IndexedDB), WebRTC |
-| **Desktop Clients** | **Windows:** Tauri v2 + Rust (`enigo`, raw binary IPC) · **Linux:** Electron + Rust `open-connect-input-helper` sidecar |
+| **Desktop Clients** | **Windows:** Tauri v2 + Rust (`enigo`, raw binary IPC) · **Linux & macOS (Apple Silicon):** Electron + Rust `open-connect-input-helper` sidecar |
 
 ---
 
@@ -104,6 +104,14 @@ npm run dev -- --host
 ```
 
 ### 4. Run or Build Desktop Apps
+
+- **macOS — Apple Silicon (Electron + Rust remote-input sidecar):**
+  ```bash
+  cd frontend
+  npm run electron:start       # Run locally
+  npm run electron:build:mac   # Build unsigned arm64 .dmg & .zip into release-electron/
+  ```
+  > **macOS Permissions & Unsigned App Note:** For local/learning builds without an Apple Developer ID, open the installed app via **Right-click → Open** (or run `xattr -cr /Applications/Open-Connect.app`) once. Grant **Camera**, **Microphone**, **Screen & System Audio Recording** (for screen share), and **Accessibility** (for remote desktop control) under **System Settings → Privacy & Security**.
 
 - **Linux (Electron + Rust remote-input sidecar):**
   ```bash
