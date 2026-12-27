@@ -1,9 +1,21 @@
+import {
+  Mic,
+  MicOff,
+  MonitorUp,
+  PhoneOff,
+  RefreshCw,
+  Video,
+  VideoOff,
+} from 'lucide-react-native';
 import React from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RTCView } from 'react-native-webrtc';
+import { Avatar } from './Avatar';
+import { GlassSurface } from './GlassSurface';
 import { useChatStore } from '../store/useChatStore';
 import { useGroupCallStore } from '../store/useGroupCallStore';
+import { hapticLight, hapticMedium, hapticSuccess } from '../utils/haptics';
 
 export function GroupCallOverlay() {
   const me = useChatStore((s) => s.user);
@@ -28,32 +40,35 @@ export function GroupCallOverlay() {
   if (status === 'idle') {
     if (!incomingInvite) return null;
     return (
-      <View style={styles.inviteBanner}>
-        <View style={styles.inviteInfo}>
-          <Text style={styles.inviteTitle}>
-            {incomingInvite.inviter.displayName} invited you to #{incomingInvite.channelName}
-          </Text>
-          <Text style={styles.inviteSub}>
-            Group {incomingInvite.mediaType === 'VIDEO' ? 'video' : 'voice'} call
-          </Text>
-        </View>
-        <View style={styles.inviteActions}>
-          <Pressable style={styles.dismissBtn} onPress={dismissInvite}>
-            <Text style={styles.ctrlText}>Dismiss</Text>
-          </Pressable>
-          <Pressable
-            style={styles.joinBtn}
-            onPress={() =>
-              void joinRoom(
-                incomingInvite.channelId,
-                incomingInvite.channelName,
-                incomingInvite.mediaType
-              )
-            }
-          >
-            <Text style={styles.ctrlText}>Join</Text>
-          </Pressable>
-        </View>
+      <View style={styles.inviteWrap}>
+        <GlassSurface style={styles.inviteBanner} effect="regular">
+          <View style={styles.inviteInfo}>
+            <Text style={styles.inviteTitle}>
+              {incomingInvite.inviter.displayName} invited you to #{incomingInvite.channelName}
+            </Text>
+            <Text style={styles.inviteSub}>
+              Group {incomingInvite.mediaType === 'VIDEO' ? 'video' : 'voice'} call
+            </Text>
+          </View>
+          <View style={styles.inviteActions}>
+            <Pressable style={styles.dismissBtn} onPress={dismissInvite}>
+              <Text style={styles.btnText}>Dismiss</Text>
+            </Pressable>
+            <Pressable
+              style={styles.joinBtn}
+              onPress={() => {
+                hapticSuccess();
+                void joinRoom(
+                  incomingInvite.channelId,
+                  incomingInvite.channelName,
+                  incomingInvite.mediaType
+                );
+              }}
+            >
+              <Text style={styles.btnText}>Join</Text>
+            </Pressable>
+          </View>
+        </GlassSurface>
       </View>
     );
   }
@@ -79,7 +94,12 @@ export function GroupCallOverlay() {
             const stream = isMe ? localStream : remoteStreams[item.userId];
             const showVideo =
               Boolean(stream) &&
-              (isMe ? videoEnabled : item.videoEnabled || item.screenSharing || (stream?.getVideoTracks().length ?? 0) > 0);
+              (isMe
+                ? videoEnabled || screenSharing
+                : item.videoEnabled ||
+                  item.screenSharing ||
+                  (stream?.getVideoTracks().length ?? 0) > 0);
+            const name = item.displayName || item.username;
             return (
               <View style={styles.tile}>
                 {showVideo && stream ? (
@@ -87,51 +107,77 @@ export function GroupCallOverlay() {
                     streamURL={stream.toURL()}
                     style={styles.tileVideo}
                     objectFit={item.screenSharing ? 'contain' : 'cover'}
-                    mirror={isMe}
+                    mirror={isMe && !screenSharing}
                   />
                 ) : (
-                  <View style={styles.tileAvatar}>
-                    <Text style={styles.tileAvatarText}>
-                      {(item.displayName || item.username).slice(0, 1).toUpperCase()}
-                    </Text>
-                  </View>
+                  <Avatar name={name} size={62} />
                 )}
                 <View style={styles.tileLabel}>
                   <Text style={styles.tileName} numberOfLines={1}>
-                    {item.displayName || item.username}
+                    {name}
                     {isMe ? ' (You)' : ''}
-                    {item.muted ? ' 🔇' : ''}
                   </Text>
+                  {item.muted ? <MicOff size={12} color="#F87171" /> : null}
                 </View>
               </View>
             );
           }}
         />
 
-        <View style={styles.controls}>
-          <Pressable style={[styles.ctrlBtn, muted && styles.ctrlActive]} onPress={toggleMute}>
-            <Text style={styles.ctrlText}>{muted ? 'Unmute' : 'Mute'}</Text>
-          </Pressable>
-          <Pressable
-            style={[styles.ctrlBtn, videoEnabled && styles.ctrlActive]}
-            onPress={() => void toggleCamera()}
-          >
-            <Text style={styles.ctrlText}>{videoEnabled ? 'Cam Off' : 'Cam On'}</Text>
-          </Pressable>
-          <Pressable
-            style={[styles.ctrlBtn, screenSharing && styles.ctrlActive]}
-            onPress={() => void toggleScreenShare()}
-          >
-            <Text style={styles.ctrlText}>{screenSharing ? 'Stop Share' : 'Share'}</Text>
-          </Pressable>
-          {videoEnabled && !screenSharing ? (
-            <Pressable style={styles.ctrlBtn} onPress={switchCamera}>
-              <Text style={styles.ctrlText}>Flip</Text>
+        <View style={styles.controlsWrap}>
+          <GlassSurface style={styles.controlsPill} effect="regular" interactive forceDark>
+            <Pressable
+              style={[styles.circleBtn, muted && styles.ctrlActive]}
+              onPress={() => {
+                hapticLight();
+                toggleMute();
+              }}
+            >
+              {muted ? <MicOff size={22} color="#FFFFFF" /> : <Mic size={22} color="#FFFFFF" />}
             </Pressable>
-          ) : null}
-          <Pressable style={[styles.ctrlBtn, styles.leaveBtn]} onPress={leaveRoom}>
-            <Text style={styles.ctrlText}>Leave</Text>
-          </Pressable>
+            <Pressable
+              style={[styles.circleBtn, videoEnabled && styles.ctrlActive]}
+              onPress={() => {
+                hapticLight();
+                void toggleCamera();
+              }}
+            >
+              {videoEnabled ? (
+                <Video size={22} color="#FFFFFF" />
+              ) : (
+                <VideoOff size={22} color="#FFFFFF" />
+              )}
+            </Pressable>
+            <Pressable
+              style={[styles.circleBtn, screenSharing && styles.ctrlActive]}
+              onPress={() => {
+                hapticLight();
+                void toggleScreenShare();
+              }}
+            >
+              <MonitorUp size={22} color="#FFFFFF" />
+            </Pressable>
+            {videoEnabled && !screenSharing ? (
+              <Pressable
+                style={styles.circleBtn}
+                onPress={() => {
+                  hapticLight();
+                  switchCamera();
+                }}
+              >
+                <RefreshCw size={20} color="#FFFFFF" />
+              </Pressable>
+            ) : null}
+            <Pressable
+              style={[styles.circleBtn, styles.leaveBtn]}
+              onPress={() => {
+                hapticMedium();
+                leaveRoom();
+              }}
+            >
+              <PhoneOff size={22} color="#FFFFFF" />
+            </Pressable>
+          </GlassSurface>
         </View>
       </SafeAreaView>
     </Modal>
@@ -139,86 +185,81 @@ export function GroupCallOverlay() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F1015' },
+  container: { flex: 1, backgroundColor: '#0A0B0F' },
   header: {
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#272934',
     alignItems: 'center',
   },
   headerTitle: { color: '#F4F4F5', fontSize: 17, fontWeight: '700' },
   headerSub: { color: '#A1A1AA', fontSize: 12, marginTop: 2 },
-  grid: { padding: 12, gap: 10 },
+  grid: { padding: 12, gap: 10, paddingBottom: 120 },
   gridRow: { gap: 10 },
   tile: {
     flex: 1,
-    height: 200,
-    borderRadius: 14,
-    backgroundColor: '#1E2028',
+    height: 210,
+    borderRadius: 18,
+    backgroundColor: '#171923',
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#2E313D',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
   },
   tileVideo: StyleSheet.absoluteFill,
-  tileAvatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#4F46E5',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tileAvatarText: { color: '#FFFFFF', fontSize: 24, fontWeight: '700' },
   tileLabel: {
     position: 'absolute',
     bottom: 8,
     left: 8,
     right: 8,
-    backgroundColor: 'rgba(15,16,21,0.72)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  tileName: { color: '#F4F4F5', fontSize: 12, fontWeight: '600' },
-  controls: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-    gap: 10,
-    padding: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#272934',
-  },
-  ctrlBtn: {
-    backgroundColor: '#272934',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 24,
-    minWidth: 76,
     alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(10,11,15,0.72)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  tileName: { flex: 1, color: '#F4F4F5', fontSize: 12, fontWeight: '600' },
+  controlsWrap: {
+    position: 'absolute',
+    bottom: 34,
+    left: 20,
+    right: 20,
+    alignItems: 'center',
+  },
+  controlsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 40,
+    overflow: 'hidden',
+  },
+  circleBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   ctrlActive: { backgroundColor: '#6366F1' },
   leaveBtn: { backgroundColor: '#DC2626' },
-  ctrlText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  inviteWrap: { position: 'absolute', top: 58, left: 14, right: 14 },
   inviteBanner: {
-    position: 'absolute',
-    top: 56,
-    left: 14,
-    right: 14,
-    backgroundColor: '#1E2028',
-    borderRadius: 14,
+    borderRadius: 18,
     padding: 14,
-    borderWidth: 1,
-    borderColor: '#6366F1',
     gap: 10,
+    overflow: 'hidden',
   },
   inviteInfo: { gap: 2 },
   inviteTitle: { color: '#F4F4F5', fontSize: 14, fontWeight: '700' },
   inviteSub: { color: '#A1A1AA', fontSize: 12 },
   inviteActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-  dismissBtn: { backgroundColor: '#272934', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 },
+  dismissBtn: { backgroundColor: 'rgba(255,255,255,0.12)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 },
   joinBtn: { backgroundColor: '#16A34A', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10 },
+  btnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
 });

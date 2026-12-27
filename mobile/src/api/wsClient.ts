@@ -93,7 +93,12 @@ export class ChatWsClient {
 
   send(payload: Record<string, unknown>): boolean {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      if (payload.type === 'msg.send' || payload.type === 'msg.edit' || payload.type === 'msg.delete') {
+      if (
+        payload.type === 'msg.send' ||
+        payload.type === 'msg.edit' ||
+        payload.type === 'msg.delete' ||
+        payload.type === 'read.ack'
+      ) {
         this.outboundQueue.push(payload);
       }
       return false;

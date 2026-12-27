@@ -56,3 +56,11 @@ app:
     max-file-size-bytes: 5242880
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
+  push:
+    apns-key-path: ${APNS_KEY_PATH:}
+    apns-key-id: ${APNS_KEY_ID:}
+    apns-team-id: ${APNS_TEAM_ID:}
+    apns-bundle-id: ${APNS_BUNDLE_ID:com.openconnect.mobile}
+    apns-sandbox: ${APNS_SANDBOX:true}
+    fcm-project-id: ${FCM_PROJECT_ID:}
+    fcm-access-token: ${FCM_ACCESS_TOKEN:}

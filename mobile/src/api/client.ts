@@ -234,4 +234,20 @@ export const api = {
     if (channelId) qs.push(`channelId=${encodeURIComponent(channelId)}`);
     return request<Message[]>(`/api/v1/search?${qs.join('&')}`);
   },
+
+  registerPushToken: (payload: {
+    platform: 'IOS' | 'ANDROID';
+    tokenType: 'FCM' | 'APNS' | 'APNS_VOIP';
+    token: string;
+  }) =>
+    request<void>('/api/v1/push-tokens', {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, deviceInfo: getDeviceInfo() }),
+    }),
+
+  unregisterPushToken: (token: string) =>
+    request<void>('/api/v1/push-tokens', {
+      method: 'DELETE',
+      body: JSON.stringify({ token }),
+    }),
 };

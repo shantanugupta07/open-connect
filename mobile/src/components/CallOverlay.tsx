@@ -1,8 +1,21 @@
+import {
+  Mic,
+  MicOff,
+  MonitorUp,
+  Phone,
+  PhoneOff,
+  RefreshCw,
+  Video,
+  VideoOff,
+} from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RTCView } from 'react-native-webrtc';
+import { Avatar } from './Avatar';
+import { GlassSurface } from './GlassSurface';
 import { useCallStore } from '../store/useCallStore';
+import { hapticLight, hapticMedium, hapticSuccess } from '../utils/haptics';
 
 function formatDuration(startedAt: number | null, now: number): string {
   if (!startedAt) return '00:00';
@@ -46,7 +59,9 @@ export function CallOverlay() {
     if (!notice) return null;
     return (
       <View style={styles.toastWrap} pointerEvents="none">
-        <Text style={styles.toastText}>{notice}</Text>
+        <GlassSurface style={styles.toastPill} effect="regular" forceDark>
+          <Text style={styles.toastText}>{notice}</Text>
+        </GlassSurface>
       </View>
     );
   }
@@ -68,8 +83,8 @@ export function CallOverlay() {
           />
         ) : (
           <View style={styles.audioCenter}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{peerName.slice(0, 1).toUpperCase()}</Text>
+            <View style={styles.avatarRing}>
+              <Avatar name={peerName} size={96} />
             </View>
             <Text style={styles.peerName}>{peerName}</Text>
             <Text style={styles.statusLabel}>
@@ -85,11 +100,13 @@ export function CallOverlay() {
         )}
 
         {showRemoteVideo ? (
-          <View style={styles.topOverlay}>
-            <Text style={styles.topName}>{peerName}</Text>
-            <Text style={styles.topTime}>
-              {status === 'connected' ? formatDuration(connectedAt, now) : status}
-            </Text>
+          <View style={styles.topOverlayWrap}>
+            <GlassSurface style={styles.topOverlay} effect="clear" forceDark>
+              <Text style={styles.topName}>{peerName}</Text>
+              <Text style={styles.topTime}>
+                {status === 'connected' ? formatDuration(connectedAt, now) : status}
+              </Text>
+            </GlassSurface>
           </View>
         ) : null}
 
@@ -105,49 +122,85 @@ export function CallOverlay() {
           </View>
         ) : null}
 
-        <View style={styles.controls}>
-          {status === 'incoming' ? (
-            <>
-              <Pressable style={[styles.ctrlBtn, styles.declineBtn]} onPress={rejectCall}>
-                <Text style={styles.ctrlText}>Decline</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.ctrlBtn, styles.acceptBtn]}
-                onPress={() => void acceptCall()}
-              >
-                <Text style={styles.ctrlText}>Accept</Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              <Pressable
-                style={[styles.ctrlBtn, muted && styles.ctrlActive]}
-                onPress={toggleMute}
-              >
-                <Text style={styles.ctrlText}>{muted ? 'Unmute' : 'Mute'}</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.ctrlBtn, videoEnabled && styles.ctrlActive]}
-                onPress={() => void toggleCamera()}
-              >
-                <Text style={styles.ctrlText}>{videoEnabled ? 'Cam Off' : 'Cam On'}</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.ctrlBtn, screenSharing && styles.ctrlActive]}
-                onPress={() => void toggleScreenShare()}
-              >
-                <Text style={styles.ctrlText}>{screenSharing ? 'Stop Share' : 'Share'}</Text>
-              </Pressable>
-              {videoEnabled && !screenSharing ? (
-                <Pressable style={styles.ctrlBtn} onPress={switchCamera}>
-                  <Text style={styles.ctrlText}>Flip</Text>
+        <View style={styles.controlsWrap}>
+          <GlassSurface style={styles.controlsPill} effect="regular" interactive forceDark>
+            {status === 'incoming' ? (
+              <>
+                <Pressable
+                  style={[styles.circleBtn, styles.declineBtn]}
+                  onPress={() => {
+                    hapticMedium();
+                    rejectCall();
+                  }}
+                >
+                  <PhoneOff size={24} color="#FFFFFF" />
                 </Pressable>
-              ) : null}
-              <Pressable style={[styles.ctrlBtn, styles.declineBtn]} onPress={endCall}>
-                <Text style={styles.ctrlText}>End</Text>
-              </Pressable>
-            </>
-          )}
+                <Pressable
+                  style={[styles.circleBtn, styles.acceptBtn]}
+                  onPress={() => {
+                    hapticSuccess();
+                    void acceptCall();
+                  }}
+                >
+                  <Phone size={24} color="#FFFFFF" />
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Pressable
+                  style={[styles.circleBtn, muted && styles.ctrlActive]}
+                  onPress={() => {
+                    hapticLight();
+                    toggleMute();
+                  }}
+                >
+                  {muted ? <MicOff size={22} color="#FFFFFF" /> : <Mic size={22} color="#FFFFFF" />}
+                </Pressable>
+                <Pressable
+                  style={[styles.circleBtn, videoEnabled && styles.ctrlActive]}
+                  onPress={() => {
+                    hapticLight();
+                    void toggleCamera();
+                  }}
+                >
+                  {videoEnabled ? (
+                    <Video size={22} color="#FFFFFF" />
+                  ) : (
+                    <VideoOff size={22} color="#FFFFFF" />
+                  )}
+                </Pressable>
+                <Pressable
+                  style={[styles.circleBtn, screenSharing && styles.ctrlActive]}
+                  onPress={() => {
+                    hapticLight();
+                    void toggleScreenShare();
+                  }}
+                >
+                  <MonitorUp size={22} color="#FFFFFF" />
+                </Pressable>
+                {videoEnabled && !screenSharing ? (
+                  <Pressable
+                    style={styles.circleBtn}
+                    onPress={() => {
+                      hapticLight();
+                      switchCamera();
+                    }}
+                  >
+                    <RefreshCw size={20} color="#FFFFFF" />
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  style={[styles.circleBtn, styles.declineBtn]}
+                  onPress={() => {
+                    hapticMedium();
+                    endCall();
+                  }}
+                >
+                  <PhoneOff size={22} color="#FFFFFF" />
+                </Pressable>
+              </>
+            )}
+          </GlassSurface>
         </View>
       </SafeAreaView>
     </Modal>
@@ -155,75 +208,77 @@ export function CallOverlay() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F1015' },
+  container: { flex: 1, backgroundColor: '#0A0B0F' },
   remoteVideo: StyleSheet.absoluteFill,
-  audioCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  avatar: {
-    width: 92,
-    height: 92,
-    borderRadius: 46,
-    backgroundColor: '#4F46E5',
-    alignItems: 'center',
-    justifyContent: 'center',
+  audioCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14 },
+  avatarRing: {
+    padding: 8,
+    borderRadius: 60,
+    backgroundColor: 'rgba(99, 102, 241, 0.18)',
   },
-  avatarText: { color: '#FFFFFF', fontSize: 38, fontWeight: '800' },
-  peerName: { color: '#F4F4F5', fontSize: 24, fontWeight: '700' },
+  peerName: { color: '#F4F4F5', fontSize: 26, fontWeight: '700' },
   statusLabel: { color: '#A1A1AA', fontSize: 15 },
+  topOverlayWrap: { position: 'absolute', top: 58, alignSelf: 'center' },
   topOverlay: {
-    position: 'absolute',
-    top: 56,
-    alignSelf: 'center',
-    backgroundColor: 'rgba(15,16,21,0.7)',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 99,
     alignItems: 'center',
+    overflow: 'hidden',
   },
-  topName: { color: '#F4F4F5', fontSize: 15, fontWeight: '700' },
-  topTime: { color: '#D4D4D8', fontSize: 12 },
+  topName: { color: '#F4F4F5', fontSize: 14, fontWeight: '700' },
+  topTime: { color: '#D4D4D8', fontSize: 11 },
   pipBox: {
     position: 'absolute',
-    top: 64,
+    top: 66,
     right: 16,
     width: 112,
-    height: 156,
-    borderRadius: 14,
+    height: 158,
+    borderRadius: 16,
     overflow: 'hidden',
-    borderWidth: 2,
-    borderColor: '#6366F1',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.28)',
     backgroundColor: '#1E2028',
   },
   pipVideo: { width: '100%', height: '100%' },
-  controls: {
+  controlsWrap: {
     position: 'absolute',
-    bottom: 40,
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  ctrlBtn: {
-    backgroundColor: 'rgba(39,41,52,0.9)',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderRadius: 28,
-    minWidth: 78,
+    bottom: 36,
+    left: 20,
+    right: 20,
     alignItems: 'center',
   },
+  controlsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 40,
+    overflow: 'hidden',
+  },
+  circleBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   ctrlActive: { backgroundColor: '#6366F1' },
-  acceptBtn: { backgroundColor: '#16A34A', minWidth: 110 },
-  declineBtn: { backgroundColor: '#DC2626', minWidth: 96 },
-  ctrlText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  acceptBtn: { backgroundColor: '#16A34A', width: 62, height: 62, borderRadius: 31 },
+  declineBtn: { backgroundColor: '#DC2626' },
   toastWrap: {
     position: 'absolute',
-    bottom: 90,
+    bottom: 96,
     alignSelf: 'center',
-    backgroundColor: '#272934',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
+  },
+  toastPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 99,
+    overflow: 'hidden',
   },
   toastText: { color: '#F4F4F5', fontSize: 13, fontWeight: '600' },
 });

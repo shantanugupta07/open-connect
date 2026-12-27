@@ -3,6 +3,7 @@ import { Share } from 'react-native';
 import { create } from 'zustand';
 import type { CallPeerInfo, WsIncomingEvent } from '../api/types';
 import { mobileP2pManager, type LocalFileDescriptor } from '../rtc/mobileP2pManager';
+import { showLocalNotification } from '../utils/notifications';
 
 export type P2pDirection = 'send' | 'receive';
 export type P2pTransferStatus =
@@ -176,6 +177,13 @@ export const useP2pStore = create<P2pState>((set, get) => {
           set((state) => ({
             transfers: [item, ...state.transfers.filter((t) => t.id !== event.transferId)],
           }));
+          void showLocalNotification({
+            title: 'Incoming P2P File',
+            subtitle: event.sender.displayName || event.sender.username,
+            body: `Wants to send ${event.fileName}`,
+            channelId: event.channelId,
+            channelTitle: event.sender.displayName || event.sender.username,
+          });
           break;
         }
         case 'p2p.accepted': {

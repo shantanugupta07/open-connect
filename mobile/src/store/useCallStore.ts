@@ -8,6 +8,7 @@ import type {
   WsIncomingEvent,
 } from '../api/types';
 import { mobileCallManager } from '../rtc/mobileCallManager';
+import { showLocalNotification } from '../utils/notifications';
 
 export type CallStatus = 'idle' | 'outgoing' | 'incoming' | 'connecting' | 'connected';
 
@@ -272,6 +273,13 @@ export const useCallStore = create<CallState>((set, get) => {
             channelId: event.channelId,
             peer: event.caller,
             mediaType: event.mediaType ?? 'AUDIO',
+          });
+          void showLocalNotification({
+            title: `Incoming ${event.mediaType === 'VIDEO' ? 'Video' : 'Voice'} Call`,
+            subtitle: 'Open-Connect Call',
+            body: `${event.caller.displayName || event.caller.username} is calling…`,
+            channelId: event.channelId,
+            channelTitle: event.caller.displayName || event.caller.username,
           });
           break;
         }

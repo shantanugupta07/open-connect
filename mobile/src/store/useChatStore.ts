@@ -18,6 +18,7 @@ import {
   useGroupCallStore,
 } from './useGroupCallStore';
 import { registerP2pWsSender, useP2pStore } from './useP2pStore';
+import { clearChannelNotifications, showLocalNotification } from '../utils/notifications';
 
 const AUTH_STORAGE_KEY = 'open_connect_mobile_auth';
 
@@ -60,6 +61,7 @@ interface ChatState {
   sendMessage: (body: string) => void;
   sendTyping: () => void;
   toggleReaction: (messageId: string, emoji: string) => void;
+  deleteMessage: (messageId: string) => void;
   createChannel: (name: string, type: ChannelType, description?: string) => Promise<ChannelSummary>;
   startDm: (targetUserId: string) => Promise<ChannelSummary>;
   sendWsPayload: (payload: Record<string, unknown>) => boolean;
@@ -117,7 +119,27 @@ export const useChatStore = create<ChatState>((set, get) => {
           };
         });
         if (get().activeChannelId === msg.channelId) {
-          wsClient?.send({ type: 'channel.read', channelId: msg.channelId, lastReadMessageId: msg.id });
+          wsClient?.send({ type: 'read.ack', channelId: msg.channelId, lastReadMessageId: msg.id });
+        } else if (msg.senderId !== user?.id) {
+          const ch = get().channels.find((c) => c.id === msg.channelId);
+          const isDm = ch?.type === 'DM';
+          const channelTitle = isDm
+            ? ch?.dmPeer?.displayName || ch?.dmPeer?.username || 'Direct Message'
+            : ch?.name
+              ? `# ${ch.name}`
+              : 'Channel';
+          const members = get().membersByChannel[msg.channelId] ?? [];
+          const sender = members.find((m) => m.userId === msg.senderId);
+          const senderName =
+            (isDm ? ch?.dmPeer?.displayName || ch?.dmPeer?.username : sender?.displayName || sender?.username) ||
+            channelTitle;
+          void showLocalNotification({
+            title: senderName,
+            subtitle: isDm ? 'Direct Message' : channelTitle,
+            body: msg.body || 'Sent an attachment',
+            channelId: msg.channelId,
+            channelTitle,
+          });
         }
         break;
       }
@@ -358,6 +380,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     selectChannel: async (channelId) => {
       set({ activeChannelId: channelId });
       if (!channelId) return;
+      void clearChannelNotifications(channelId);
 
       const [page, members] = await Promise.all([
         api.getMessages(channelId, { limit: 50 }),
@@ -376,7 +399,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       const lastMsg = sorted[sorted.length - 1];
       if (lastMsg) {
         wsClient?.send({
-          type: 'channel.read',
+          type: 'read.ack',
           channelId,
           lastReadMessageId: lastMsg.id,
         });
@@ -425,13 +448,19 @@ export const useChatStore = create<ChatState>((set, get) => {
       const now = Date.now();
       if (now - lastTypingSentAt < 2500) return;
       lastTypingSentAt = now;
-      wsClient?.send({ type: 'typing', channelId: activeChannelId });
+      wsClient?.send({ type: 'typing.start', channelId: activeChannelId });
     },
 
     toggleReaction: (messageId, emoji) => {
       const { activeChannelId } = get();
       if (!activeChannelId) return;
       wsClient?.send({ type: 'reaction.toggle', channelId: activeChannelId, messageId, emoji });
+    },
+
+    deleteMessage: (messageId) => {
+      const { activeChannelId } = get();
+      if (!activeChannelId) return;
+      wsClient?.send({ type: 'msg.delete', channelId: activeChannelId, messageId });
     },
 
     createChannel: async (name, type, description) => {

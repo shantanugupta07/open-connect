@@ -9,6 +9,7 @@ import com.openconnect.backend.channel.service.ChannelMembershipService;
 import com.openconnect.backend.message.dto.MessageResponse;
 import com.openconnect.backend.message.dto.ReactionUpdateResult;
 import com.openconnect.backend.message.service.MessageService;
+import com.openconnect.backend.push.service.PushNotificationService;
 import com.openconnect.backend.realtime.protocol.ChatEvents.MsgAckEvent;
 import com.openconnect.backend.realtime.protocol.ChatEvents.MsgDeletedEvent;
 import com.openconnect.backend.realtime.protocol.ChatEvents.MsgNewEvent;
@@ -31,6 +32,7 @@ public class MessagingWsHandler {
     private final InMemorySessionRegistry sessionRegistry;
     private final MessageService messageService;
     private final ChannelMembershipService membershipService;
+    private final PushNotificationService pushNotificationService;
 
     public void handleSend(WebSocketSession session, UUID userId, JsonNode root, UUID clientMsgId) {
         UUID channelId = requireUuid(root, "channelId");
@@ -43,6 +45,7 @@ public class MessagingWsHandler {
 
         List<UUID> members = membershipService.getMemberUserIds(channelId);
         sessionRegistry.sendToUsers(members, MsgNewEvent.of(saved));
+        pushNotificationService.notifyNewMessage(members, userId, channelId, saved.body());
     }
 
     public void handleEdit(UUID userId, JsonNode root) {
