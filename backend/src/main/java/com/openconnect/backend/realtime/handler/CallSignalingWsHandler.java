@@ -12,6 +12,7 @@ import com.openconnect.backend.channel.domain.ChannelType;
 import com.openconnect.backend.channel.repository.ChannelRepository;
 import com.openconnect.backend.channel.service.ChannelMembershipService;
 import com.openconnect.backend.common.exception.ApiException;
+import com.openconnect.backend.push.service.PushNotificationService;
 import com.openconnect.backend.realtime.TicketHandshakeInterceptor;
 import com.openconnect.backend.realtime.protocol.CallEvents.CallAcceptedEvent;
 import com.openconnect.backend.realtime.protocol.CallEvents.CallAnswerEvent;
@@ -49,6 +50,7 @@ public class CallSignalingWsHandler {
     private final ChannelMembershipService membershipService;
     private final ChannelRepository channelRepository;
     private final UserRepository userRepository;
+    private final PushNotificationService pushNotificationService;
 
     public void handleInvite(WebSocketSession session, UUID callerId, JsonNode root) {
         UUID channelId = requireUuid(root, "channelId");
@@ -95,6 +97,7 @@ public class CallSignalingWsHandler {
 
         sessionRegistry.sendToSession(session, CallRingingEvent.of(call.getCallId(), channelId, calleeInfo, mediaType));
         sessionRegistry.sendToUser(calleeId, CallIncomingEvent.of(call.getCallId(), channelId, callerInfo, mediaType));
+        pushNotificationService.notifyIncomingCall(calleeId, caller.getDisplayName(), channelId, mediaType);
     }
 
     public void handleAccept(WebSocketSession session, UUID calleeId, JsonNode root) {
