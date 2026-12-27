@@ -1,0 +1,550 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		078F72FA99BE38419BA1EC83 /* RTCVideoViewRepresentable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 842DBD671B4ECA313B5DCF9A /* RTCVideoViewRepresentable.swift */; };
+		0A2170BBEC782561BA8B8D35 /* WebRTCManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6DF4EE67AD69E648064A4D /* WebRTCManager.swift */; };
+		10884EB73422D629C53F7836 /* WebSocketClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E70AD0C927548C460F30E19 /* WebSocketClient.swift */; };
+		15C98877CBCBEACC893D7E49 /* OpenConnectApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDACF5B37D92596D6E9A3F08 /* OpenConnectApp.swift */; };
+		2A58FE84E344CC47CBDB48C9 /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 971361407ABBE7E0997FDC69 /* AvatarView.swift */; };
+		30098AC535C3142F7AA1A322 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D9649246911FB2A3783F3A /* NotificationManager.swift */; };
+		313FB8B3AF852A48B87CE4BD /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFA5270697D576460411137B /* Haptics.swift */; };
+		36F22A723976DEB0D6140F53 /* GroupCallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D479F40A825AB2C6FC2CB9D0 /* GroupCallView.swift */; };
+		4135D8C2A65D245AA6ADEA6D /* GlassModifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D6A5885581ECBDB4E46BCBD /* GlassModifiers.swift */; };
+		41DA3A63263DBF2336034D15 /* ConversationListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C24445A2B48BFC1911C6CFA /* ConversationListView.swift */; };
+		55E33202394CA19DDC1544CD /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4A3FCBDC749DF3A5C3DB2ED /* KeychainStore.swift */; };
+		63607AA0A3F8D82E220B50FC /* CallStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40EA7651692A8194D9C2234 /* CallStore.swift */; };
+		6E3553F270BF9BEB0428C203 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83C5703A0BE75044F53BC77B /* Models.swift */; };
+		72162AE791ABDBDDFDE1FFFE /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 770FC8B9F502B14FAB071E39 /* SettingsView.swift */; };
+		7AE6DA7CEE5A9FBA88E3F3A8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 387AE7EF577D0FEDA8AC415B /* Assets.xcassets */; };
+		7D2FB805302876A47036C6EB /* NewConversationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 276F9C71793E1B7E81A098F8 /* NewConversationSheet.swift */; };
+		82BD3D48CACD956E0FAE7A46 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = 45ACE8FB17D8CBA0E43EA99E /* WebRTC */; };
+		90F800844A6743C4E836674B /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE83403CE4B9BF2C7B3B82E0 /* AppStore.swift */; };
+		9773E5F4FE29B3CB3A8CC58A /* GroupCallManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E2523A87D07E2FD948357E0 /* GroupCallManager.swift */; };
+		9B3DC7012A706DA543EA2D8A /* CallOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 860EE5F10C701B1083005F13 /* CallOverlayView.swift */; };
+		A9D1514C8460C8A5452894C4 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96F3AB568569E60D4912AE37 /* APIClient.swift */; };
+		AB08DE17BB8A25F44D25897A /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C3ED387684DFD2F3B4A22 /* ChatView.swift */; };
+		B0071C79EEF0F848C3C2EF0E /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 850F50408AE69AA29FC248E1 /* RootView.swift */; };
+		EB7B5A6A88258AAA400A9F7E /* AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE872F1ED2D7E40D3CA39EE1 /* AuthView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1D6A5885581ECBDB4E46BCBD /* GlassModifiers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassModifiers.swift; sourceTree = "<group>"; };
+		276F9C71793E1B7E81A098F8 /* NewConversationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewConversationSheet.swift; sourceTree = "<group>"; };
+		2B0C3ED387684DFD2F3B4A22 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		2B6DF4EE67AD69E648064A4D /* WebRTCManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCManager.swift; sourceTree = "<group>"; };
+		387AE7EF577D0FEDA8AC415B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		4E8405203AAB87C0329EAC64 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		687446205DD1CF9AF0CC3DF9 /* OpenConnect.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenConnect.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		770FC8B9F502B14FAB071E39 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		83C5703A0BE75044F53BC77B /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		842DBD671B4ECA313B5DCF9A /* RTCVideoViewRepresentable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RTCVideoViewRepresentable.swift; sourceTree = "<group>"; };
+		850F50408AE69AA29FC248E1 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		860EE5F10C701B1083005F13 /* CallOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallOverlayView.swift; sourceTree = "<group>"; };
+		96F3AB568569E60D4912AE37 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		971361407ABBE7E0997FDC69 /* AvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarView.swift; sourceTree = "<group>"; };
+		9C24445A2B48BFC1911C6CFA /* ConversationListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationListView.swift; sourceTree = "<group>"; };
+		9E2523A87D07E2FD948357E0 /* GroupCallManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupCallManager.swift; sourceTree = "<group>"; };
+		9E70AD0C927548C460F30E19 /* WebSocketClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocketClient.swift; sourceTree = "<group>"; };
+		A40EA7651692A8194D9C2234 /* CallStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallStore.swift; sourceTree = "<group>"; };
+		A4A3FCBDC749DF3A5C3DB2ED /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		CE83403CE4B9BF2C7B3B82E0 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
+		D479F40A825AB2C6FC2CB9D0 /* GroupCallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupCallView.swift; sourceTree = "<group>"; };
+		DDACF5B37D92596D6E9A3F08 /* OpenConnectApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenConnectApp.swift; sourceTree = "<group>"; };
+		DE872F1ED2D7E40D3CA39EE1 /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
+		EFA5270697D576460411137B /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
+		F6D9649246911FB2A3783F3A /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BA465023100F842C3F0FD2D7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				82BD3D48CACD956E0FAE7A46 /* WebRTC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0F1DD64F3DD984F7F45CDD98 /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				DE872F1ED2D7E40D3CA39EE1 /* AuthView.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		11D1962F645F291CD9FF8465 /* Common */ = {
+			isa = PBXGroup;
+			children = (
+				971361407ABBE7E0997FDC69 /* AvatarView.swift */,
+				1D6A5885581ECBDB4E46BCBD /* GlassModifiers.swift */,
+			);
+			path = Common;
+			sourceTree = "<group>";
+		};
+		2A2C4F934438A1701BA6E4E1 /* Chats */ = {
+			isa = PBXGroup;
+			children = (
+				2B0C3ED387684DFD2F3B4A22 /* ChatView.swift */,
+				9C24445A2B48BFC1911C6CFA /* ConversationListView.swift */,
+				276F9C71793E1B7E81A098F8 /* NewConversationSheet.swift */,
+			);
+			path = Chats;
+			sourceTree = "<group>";
+		};
+		2DA4B64F3AA0F5691CDBE7BB /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				83C5703A0BE75044F53BC77B /* Models.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		545DEBAF6388BE47DF55C478 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				387AE7EF577D0FEDA8AC415B /* Assets.xcassets */,
+				4E8405203AAB87C0329EAC64 /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		6730F34BE3C941679DCBBAF4 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				770FC8B9F502B14FAB071E39 /* SettingsView.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		6BDF5EF6434408B9E442A1CB /* RTC */ = {
+			isa = PBXGroup;
+			children = (
+				9E2523A87D07E2FD948357E0 /* GroupCallManager.swift */,
+				842DBD671B4ECA313B5DCF9A /* RTCVideoViewRepresentable.swift */,
+				2B6DF4EE67AD69E648064A4D /* WebRTCManager.swift */,
+			);
+			path = RTC;
+			sourceTree = "<group>";
+		};
+		735A2D919E19AE4651CB3955 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				2DA4B64F3AA0F5691CDBE7BB /* Models */,
+				D0C5F15144835BCC3C39CD8B /* Network */,
+				97D998E4DCA68EA4B703DB01 /* Utils */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		8CF8969B50B98F23DC13A37D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				687446205DD1CF9AF0CC3DF9 /* OpenConnect.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		97D998E4DCA68EA4B703DB01 /* Utils */ = {
+			isa = PBXGroup;
+			children = (
+				EFA5270697D576460411137B /* Haptics.swift */,
+				F6D9649246911FB2A3783F3A /* NotificationManager.swift */,
+			);
+			path = Utils;
+			sourceTree = "<group>";
+		};
+		B66C9C8605551B75E52E7395 /* OpenConnect */ = {
+			isa = PBXGroup;
+			children = (
+				B8F76EED8D73C69BB06AE97C /* App */,
+				735A2D919E19AE4651CB3955 /* Core */,
+				DE00880F70B1A2FAB3CB8071 /* Features */,
+				545DEBAF6388BE47DF55C478 /* Resources */,
+				6BDF5EF6434408B9E442A1CB /* RTC */,
+				FD7AB92DCBAA89B38774B879 /* State */,
+			);
+			path = OpenConnect;
+			sourceTree = "<group>";
+		};
+		B8F76EED8D73C69BB06AE97C /* App */ = {
+			isa = PBXGroup;
+			children = (
+				DDACF5B37D92596D6E9A3F08 /* OpenConnectApp.swift */,
+				850F50408AE69AA29FC248E1 /* RootView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		D0C5F15144835BCC3C39CD8B /* Network */ = {
+			isa = PBXGroup;
+			children = (
+				96F3AB568569E60D4912AE37 /* APIClient.swift */,
+				A4A3FCBDC749DF3A5C3DB2ED /* KeychainStore.swift */,
+				9E70AD0C927548C460F30E19 /* WebSocketClient.swift */,
+			);
+			path = Network;
+			sourceTree = "<group>";
+		};
+		D56B18A15F8493FD1AD69A62 /* Calls */ = {
+			isa = PBXGroup;
+			children = (
+				860EE5F10C701B1083005F13 /* CallOverlayView.swift */,
+				D479F40A825AB2C6FC2CB9D0 /* GroupCallView.swift */,
+			);
+			path = Calls;
+			sourceTree = "<group>";
+		};
+		DE00880F70B1A2FAB3CB8071 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				0F1DD64F3DD984F7F45CDD98 /* Auth */,
+				D56B18A15F8493FD1AD69A62 /* Calls */,
+				2A2C4F934438A1701BA6E4E1 /* Chats */,
+				11D1962F645F291CD9FF8465 /* Common */,
+				6730F34BE3C941679DCBBAF4 /* Settings */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		FA318DC62224858A4DA71A67 = {
+			isa = PBXGroup;
+			children = (
+				B66C9C8605551B75E52E7395 /* OpenConnect */,
+				8CF8969B50B98F23DC13A37D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FD7AB92DCBAA89B38774B879 /* State */ = {
+			isa = PBXGroup;
+			children = (
+				CE83403CE4B9BF2C7B3B82E0 /* AppStore.swift */,
+				A40EA7651692A8194D9C2234 /* CallStore.swift */,
+			);
+			path = State;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		393AAE69198C329DE1189D92 /* OpenConnect */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BABEA6957A202CC6956D3840 /* Build configuration list for PBXNativeTarget "OpenConnect" */;
+			buildPhases = (
+				DDD6C82BBAEF77DF7D212699 /* Sources */,
+				F65A5D9B9D795645848AD6CD /* Resources */,
+				BA465023100F842C3F0FD2D7 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OpenConnect;
+			packageProductDependencies = (
+				45ACE8FB17D8CBA0E43EA99E /* WebRTC */,
+			);
+			productName = OpenConnect;
+			productReference = 687446205DD1CF9AF0CC3DF9 /* OpenConnect.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E4897CABB7EFCC122AEE9817 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					393AAE69198C329DE1189D92 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = E5F27E17F65D422C6D5AF4E8 /* Build configuration list for PBXProject "OpenConnect" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = FA318DC62224858A4DA71A67;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				F4D99C77ECF6EA9E920A6E24 /* XCRemoteSwiftPackageReference "WebRTC" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 8CF8969B50B98F23DC13A37D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				393AAE69198C329DE1189D92 /* OpenConnect */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F65A5D9B9D795645848AD6CD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7AE6DA7CEE5A9FBA88E3F3A8 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		DDD6C82BBAEF77DF7D212699 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A9D1514C8460C8A5452894C4 /* APIClient.swift in Sources */,
+				90F800844A6743C4E836674B /* AppStore.swift in Sources */,
+				EB7B5A6A88258AAA400A9F7E /* AuthView.swift in Sources */,
+				2A58FE84E344CC47CBDB48C9 /* AvatarView.swift in Sources */,
+				9B3DC7012A706DA543EA2D8A /* CallOverlayView.swift in Sources */,
+				63607AA0A3F8D82E220B50FC /* CallStore.swift in Sources */,
+				AB08DE17BB8A25F44D25897A /* ChatView.swift in Sources */,
+				41DA3A63263DBF2336034D15 /* ConversationListView.swift in Sources */,
+				4135D8C2A65D245AA6ADEA6D /* GlassModifiers.swift in Sources */,
+				9773E5F4FE29B3CB3A8CC58A /* GroupCallManager.swift in Sources */,
+				36F22A723976DEB0D6140F53 /* GroupCallView.swift in Sources */,
+				313FB8B3AF852A48B87CE4BD /* Haptics.swift in Sources */,
+				55E33202394CA19DDC1544CD /* KeychainStore.swift in Sources */,
+				6E3553F270BF9BEB0428C203 /* Models.swift in Sources */,
+				7D2FB805302876A47036C6EB /* NewConversationSheet.swift in Sources */,
+				30098AC535C3142F7AA1A322 /* NotificationManager.swift in Sources */,
+				15C98877CBCBEACC893D7E49 /* OpenConnectApp.swift in Sources */,
+				078F72FA99BE38419BA1EC83 /* RTCVideoViewRepresentable.swift in Sources */,
+				B0071C79EEF0F848C3C2EF0E /* RootView.swift in Sources */,
+				72162AE791ABDBDDFDE1FFFE /* SettingsView.swift in Sources */,
+				0A2170BBEC782561BA8B8D35 /* WebRTCManager.swift in Sources */,
+				10884EB73422D629C53F7836 /* WebSocketClient.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5F26EF631A0F44C3A0E28774 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = RTQYX3R5VF;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OpenConnect/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.openconnect.ios.native;
+				PRODUCT_NAME = OpenConnect;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		65B5E5DA7C0BEF0E9FFDFB95 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = RTQYX3R5VF;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OpenConnect/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.openconnect.ios.native;
+				PRODUCT_NAME = OpenConnect;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8D5FE61013A1A83DBBCF4645 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.10;
+			};
+			name = Release;
+		};
+		C204288541B4F8B90F4F97B8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.10;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		BABEA6957A202CC6956D3840 /* Build configuration list for PBXNativeTarget "OpenConnect" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				65B5E5DA7C0BEF0E9FFDFB95 /* Debug */,
+				5F26EF631A0F44C3A0E28774 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E5F27E17F65D422C6D5AF4E8 /* Build configuration list for PBXProject "OpenConnect" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C204288541B4F8B90F4F97B8 /* Debug */,
+				8D5FE61013A1A83DBBCF4645 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		F4D99C77ECF6EA9E920A6E24 /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 125.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		45ACE8FB17D8CBA0E43EA99E /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F4D99C77ECF6EA9E920A6E24 /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = E4897CABB7EFCC122AEE9817 /* Project object */;
+}
